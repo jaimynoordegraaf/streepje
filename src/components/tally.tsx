@@ -10,6 +10,8 @@
 import { View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
 
+import { STREPEN_PER_RIJ } from '@/lib/periods';
+
 const HEIGHT = 22;
 const GAP = 6;
 const STROKE = 2.4;
@@ -50,17 +52,29 @@ export function Tally({ count, color }: { count: number; color: string }) {
   const marks = Math.max(0, Math.floor(count));
   if (marks === 0) return null;
 
-  const groups = Math.ceil(marks / 5);
+  const rows = Math.ceil(marks / STREPEN_PER_RIJ);
 
+  // Elke vijftig begint op een nieuwe regel, zoals op papier. Past een rij niet
+  // in de breedte van het scherm, dan loopt hij binnen die rij door.
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-      {Array.from({ length: groups }, (_, index) => (
-        <Group
-          key={index}
-          marks={index === groups - 1 ? marks - index * 5 : 5}
-          color={color}
-        />
-      ))}
+    <View style={{ gap: 6 }}>
+      {Array.from({ length: rows }, (_, row) => {
+        const inRow = Math.min(STREPEN_PER_RIJ, marks - row * STREPEN_PER_RIJ);
+        const groups = Math.ceil(inRow / 5);
+        return (
+          <View
+            key={row}
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            {Array.from({ length: groups }, (_, index) => (
+              <Group
+                key={index}
+                marks={index === groups - 1 ? inRow - index * 5 : 5}
+                color={color}
+              />
+            ))}
+          </View>
+        );
+      })}
     </View>
   );
 }

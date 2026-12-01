@@ -11,7 +11,7 @@
  */
 
 import { Stack, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FlatList, PixelRatio, Pressable, View, useWindowDimensions } from 'react-native';
 
 import { Text } from '@/components/text';
@@ -23,6 +23,8 @@ import {
   type DropdownItem,
 } from '@/components/menu';
 import { BellIcon } from '@/components/bell';
+import { ListBanner } from '@/components/list-banner';
+import { useListActions } from '@/components/use-list-actions';
 import { GuestModal, MemberPickerModal, SavedPeoplePickerModal } from '@/components/modals';
 import { NameSuggestModal, type NameCandidate } from '@/components/name-suggest';
 import { askAboutSameName } from '@/components/same-name';
@@ -157,7 +159,6 @@ export function ListScreen({ id }: { id: string }) {
   const defaultPeople = useStore((state) => state.defaultPeople);
   const localSections = useStore((state) => state.sections);
   const { roster } = useRoster();
-  const setHomeTab = useStore((state) => state.setHomeTab);
   const display = useStore((state) => state.display);
   const [adding, setAdding] = useState<'name' | 'guest' | 'members' | null>(null);
   const { status, pending, detailsPending } = useEventSync(event);
@@ -165,13 +166,8 @@ export function ListScreen({ id }: { id: string }) {
   // Eerst wie dit seizoen streepjes heeft, op alfabet, dan de rest. Bepaald als
   // de lijst opent en vast tijdens het turven (zie use-list-order.ts).
   const ordered = useListOrder(event, true);
-
-  // De lopende rekening die je opent is de volgende keer waar de app mee
-  // opent. De voorbeeldlijst van de rondleiding is geen rekening en telt niet.
-  const opensHome = event?.kind === 'tab' && !event.demo;
-  useEffect(() => {
-    if (opensHome) setHomeTab(id);
-  }, [opensHome, id, setHomeTab]);
+  // Voor de knoppen boven een volle of afgesloten lijst (zie list-banner.tsx).
+  const listActions = useListActions(id);
 
   // The tabs on this phone, to pick members from. The whole list is selected
   // and filtered here, because a selector that returned a fresh array every
@@ -338,6 +334,7 @@ export function ListScreen({ id }: { id: string }) {
       />
 
       <DropdownMenu top={menu.top} items={items} onClose={menu.close} />
+      {listActions.modals}
 
       <FlatList
         data={people}
@@ -345,14 +342,7 @@ export function ListScreen({ id }: { id: string }) {
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}
         ListHeaderComponent={
           <View style={{ gap: space.md, marginBottom: space.xs }}>
-            {event.closed ? (
-              <Card style={{ gap: space.xs, borderColor: theme.textDim }}>
-                <Text style={{ color: theme.text, fontSize: 15, fontWeight: '700' }}>Afgesloten</Text>
-                <Text style={{ color: theme.textDim, fontSize: 13, lineHeight: 19 }}>
-                  Er kan niet meer geturfd worden. Betalingen en exporteren via Totalen blijven werken.
-                </Text>
-              </Card>
-            ) : null}
+            <ListBanner event={event} counted={counted} actions={listActions} />
             {/* Op papier stond er geen totaal bij de streepjes. Het staat nog
                 onder Totalen. */}
             {display !== 'bedragen' ? null : (

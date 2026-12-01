@@ -6,7 +6,7 @@
  * "Logboek van Anne" op het persoonsscherm, mag dat slot niet omzeilen. Dit is
  * dezelfde regel, voor wie hem buiten het menu nodig heeft:
  *
- *  - dezelfde code: die van de lijst waar de app mee opent (`useHomeList`);
+ *  - dezelfde code: die van `useCodeList`, meestal de lijst waar de app mee opent;
  *  - na een goede code staat alles twee minuten open (het venster van pin.ts),
  *    dus Totalen en dan Logboek vraagt maar één keer;
  *  - een telefoon die geen beheerder is van die lijst heeft geen code en komt
@@ -21,10 +21,10 @@ import { useState, type ReactElement } from 'react';
 import { PinModal } from '@/components/pin-modal';
 import { whenAlertClosed } from '@/components/modals';
 import { correctionBlock, correctionsUnlocked, unlockCorrections } from '@/lib/pin';
-import { useHomeList, useStore } from '@/lib/store';
+import { useCodeList, useStore } from '@/lib/store';
 
 export function useAdminGate(what = 'Dit deel'): { gate: (open: () => void) => void; modal: ReactElement } {
-  const home = useHomeList();
+  const home = useCodeList();
   const setCorrectionPin = useStore((state) => state.setCorrectionPin);
   // Wat er na de code geopend moet worden, en of de code nog gekozen moet worden.
   const [asking, setAsking] = useState<{ mode: 'verify' | 'set'; open: () => void } | null>(null);

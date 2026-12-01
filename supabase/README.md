@@ -58,6 +58,9 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOi...
 files that came later, starting with `018-rondjes.sql` and `019-group-roster.sql`.
 `022-groep-beheer.sql` lets a group admin delete lists of the group and appoint
 other group admins. Its test is `node supabase/test/groep-beheer.mjs`.
+`023-lijst-afsluiten.sql` lets a season tab be closed, and makes reopening any
+list go through `reopen_session`. Run it before the app that closes lists reaches
+the phones. Its test is `node supabase/test/lijst-afsluiten.mjs`.
 
 To check for group admins who left the group before 022 (they kept write access
 to the member list), paste this read-only query:

@@ -774,8 +774,11 @@ export async function pushDetails(event: AppEvent): Promise<void> {
   // from ever looking like an attempt to change prices.
   const sendMenu = isAdminDevice(event);
 
+  // `closed` gaat hier met opzet niet mee: een toestel met een oude stand zou
+  // anders met elke wijziging ook zijn oude "open of dicht" opdringen. Dat gaat
+  // apart, alleen als het op dit toestel is omgezet (zie `pushClosed`).
   const results = await Promise.all([
-    db.from('sessions').update({ name: event.name, closed: event.closed }).eq('id', event.id),
+    db.from('sessions').update({ name: event.name }).eq('id', event.id),
     event.people.length
       ? db
           .from('session_people')
@@ -788,6 +791,33 @@ export async function pushDetails(event: AppEvent): Promise<void> {
 
   const failure = results.find((result) => result.error)?.error;
   if (failure) throw failure;
+}
+
+/**
+ * Afsluiten of heropenen versturen, en zeggen of de server het aannam.
+ *
+ * Heropenen gaat via een eigen functie in de database (023); een gewone
+ * wijziging kan een lijst alleen dichtzetten. Van wie geen beheerder is negeert
+ * de server de wijziging zonder fout, daarom wordt de stand teruggelezen.
+ */
+export async function pushClosed(sessionId: string, closed: boolean): Promise<boolean> {
+  await ensureSignedIn();
+  const db = client();
+
+  const { error } = closed
+    ? await db.from('sessions').update({ closed: true }).eq('id', sessionId)
+    : await db.rpc('reopen_session', { p_session_id: sessionId });
+  // Een geweigerde heropening is geen storing: de teruggelezen stand beslist.
+  if (error && !error.message.includes('Only an admin may reopen')) throw error;
+
+  const { data, error: readError } = await db
+    .from('sessions')
+    .select('closed')
+    .eq('id', sessionId)
+    .maybeSingle();
+  if (readError) throw readError;
+  if (!data) throw new SessionGoneError();
+  return Boolean(data.closed) === closed;
 }
 
 type Handlers = {

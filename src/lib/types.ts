@@ -269,11 +269,17 @@ export type AppEvent = {
    */
   unsyncedEntryIds: string[];
   /**
-   * A closed event is finished: it takes no more turfs and no new people, but
-   * payments and the export still work. Only an admin closes or reopens it, and
-   * a tab is never closed.
+   * A closed list is finished: it takes no more turfs and no new people, but
+   * stays readable, and payments and the export still work. Events and tabs
+   * alike. Only an admin closes or reopens it.
    */
   closed: boolean;
+  /**
+   * Afsluiten of heropenen is op dit toestel gedaan en nog niet bij de server.
+   * Alleen dan stuurt dit toestel `closed`; anders geldt wat de server zegt
+   * (zie closing.ts).
+   */
+  closedPending?: boolean;
   /**
    * De groep waar deze lijst bij hoort, als hij bij een groep hoort.
    *

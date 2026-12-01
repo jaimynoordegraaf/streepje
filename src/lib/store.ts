@@ -13,6 +13,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 import { guessLedger } from './ledger';
 import { nameKey } from './names';
+import { isAdminDevice } from './pin';
 import type {
   AppEvent,
   Billing,
@@ -118,6 +119,18 @@ export function buildEntry(
   };
 }
 
+/**
+ * Het moment van een keuze voor een lopende rekening: nu, maar nooit vóór een
+ * rekening die er al is. Een lijst van een toestel waarvan de klok voorloopt zou
+ * anders "nieuwer" blijven dan elke keuze, en dan deed "Gebruik deze" niets.
+ */
+function chosenNow(events: AppEvent[]): number {
+  return events.reduce(
+    (latest, event) => (event.kind === 'tab' ? Math.max(latest, event.createdAt) : latest),
+    Date.now()
+  );
+}
+
 /** Replace one event in the list, leaving the others untouched. */
 function mapEvent(
   events: AppEvent[],
@@ -181,11 +194,12 @@ type StoreState = {
    */
   tourSeen: boolean;
   /**
-   * De lopende rekening die als laatste is geopend, en dus waar de app mee
-   * opent. Zie `useHomeList` onderaan. Null zolang er nog geen is geopend; dan
-   * geldt de nieuwste rekening op deze telefoon.
+   * De lopende rekening die op dit toestel met "Gebruik deze" is gekozen, en
+   * wanneer. De keuze geldt tot er een nieuwere rekening bijkomt; zonder keuze
+   * opent de app de nieuwste open rekening. Zie `useHomeList` onderaan.
    */
   homeTabId: string | null;
+  homeChosenAt: number | null;
   /**
    * Wat er bij de namen staat: bedragen, streepjes zoals op de papieren lijst,
    * of alleen het aantal.
@@ -237,9 +251,19 @@ type StoreState = {
   removeDemoEvents: () => void;
   renameEvent: (eventId: string, name: string) => void;
   deleteEvent: (eventId: string) => void;
+  /** Afsluiten of heropenen op dit toestel; gaat daarna naar de server (closing.ts). */
   setEventClosed: (eventId: string, closed: boolean) => void;
-  /** Onthoud welke lopende rekening de volgende keer als eerste opengaat. */
+  /** Neem deze lopende rekening in gebruik: de app opent er voortaan mee. */
   setHomeTab: (eventId: string) => void;
+  /**
+   * De volgende lopende rekening, vanuit de vorige: zonder streepjes, betalingen
+   * en gasten. Hij wordt meteen de rekening in gebruik. Geeft het id terug, of
+   * null als de vorige er niet meer is.
+   */
+  startNextTab: (
+    fromId: string,
+    options: { name: string; members: boolean; menu: boolean; code: boolean }
+  ) => string | null;
   setDisplay: (display: Display) => void;
 
   /** Add someone by name. At an event that is a guest settling tonight, unless said otherwise. */
@@ -386,6 +410,14 @@ type StoreState = {
       groupId?: string | null;
     }
   ) => void;
+  /** Is deze lijst dicht, laat dat dan nog (eens) naar de server gaan. */
+  resendClosed: (eventId: string) => void;
+  /** Open of dicht zoals de server het zegt, tenzij dit toestel zelf nog iets te sturen heeft. */
+  mergeRemoteClosed: (eventId: string, closed: boolean) => void;
+  /** De server heeft `closed` aangenomen; is het intussen niet weer omgezet, dan wacht er niets meer. */
+  settleClosed: (eventId: string, closed: boolean) => void;
+  /** De server weigert de wijziging van dit toestel: neem zijn stand over. */
+  dropClosedChange: (eventId: string, serverClosed: boolean) => void;
   markEntriesSynced: (eventId: string, entryIds: string[]) => void;
   /**
    * Forget turfs the server refused: removals made on a phone that was no longer
@@ -405,6 +437,7 @@ export const useStore = create<StoreState>()(
       groupPin: null,
       tourSeen: false,
       homeTabId: null,
+      homeChosenAt: null,
       display: 'bedragen',
       events: [],
       defaultMenu: withIds(STARTER_MENU),
@@ -548,20 +581,60 @@ export const useStore = create<StoreState>()(
       deleteEvent: (eventId) =>
         set({ events: get().events.filter((event) => event.id !== eventId) }),
 
-      setHomeTab: (eventId) => {
-        // Niets schrijven als hij al zo staat: het wordt bij elk bezoek aan
-        // de lijst aangeroepen, en elke schrijfbeurt gaat de opslag in.
-        if (get().homeTabId !== eventId) set({ homeTabId: eventId });
-      },
+      setHomeTab: (eventId) =>
+        set({ homeTabId: eventId, homeChosenAt: chosenNow(get().events) }),
 
       setEventClosed: (eventId, closed) =>
         set({
-          events: mapEvent(get().events, eventId, (event) => ({
-            ...event,
-            // The season tab runs for good; the server ignores closing one too.
-            closed: event.kind === 'tab' ? false : closed,
-          })),
+          events: mapEvent(get().events, eventId, (event) =>
+            event.closed === closed
+              ? event
+              : { ...event, closed, closedPending: Boolean(event.share) }
+          ),
         }),
+
+      startNextTab: (fromId, options) => {
+        const from = get().events.find((event) => event.id === fromId);
+        if (!from) return null;
+        const id = newId();
+        const now = Date.now();
+        // Gasten horen bij de avond waarop ze meekwamen, niet bij de volgende lijst.
+        const people = !options.members
+          ? []
+          : from.people
+              .filter(
+                (person) =>
+                  person.removedAt === null &&
+                  person.guestOf === null &&
+                  person.billing === 'invoice' &&
+                  !/^Onbekend( [0-9]+)?$/.test(person.name)
+              )
+              .map((person) => ({
+                ...person,
+                id: newId(),
+                paidCents: 0,
+                paidAt: null,
+                removedBy: null,
+              }));
+        const menu = options.menu ? from.menu.filter((item) => !item.hidden) : get().defaultMenu;
+        const event: AppEvent = {
+          id,
+          name: options.name.trim() || 'Lopende rekening',
+          kind: 'tab',
+          createdAt: now,
+          people,
+          menu: menu.map((item) => ({ ...item, id: newId() })),
+          entries: [],
+          unsyncedEntryIds: [],
+          closed: false,
+          groupId: null,
+          share: null,
+          correctionPin: options.code ? from.correctionPin : null,
+        };
+        const events = [event, ...get().events];
+        set({ events, homeTabId: id, homeChosenAt: chosenNow(events) });
+        return id;
+      },
 
       // Adding people and turfs does nothing on a closed event. The screens hide
       // those buttons already; this catches any way round them.
@@ -790,7 +863,10 @@ export const useStore = create<StoreState>()(
         if (entries.length === 0) return;
         set({
           events: mapEvent(get().events, eventId, (event) => {
-            if (event.closed) return event;
+            // Ook op een lijst die intussen dicht is: deze strepen zijn gezet
+            // toen hij open was (pending.ts en addRound kijken daar zelf naar),
+            // en horen niet stil te verdwijnen. De database denkt er net zo over.
+            //
             // Een regel die er al staat nog eens toevoegen zou een turf dubbel
             // tellen en dubbel versturen.
             const known = new Set(event.entries.map((entry) => entry.id));
@@ -912,7 +988,9 @@ export const useStore = create<StoreState>()(
           keepLocal
             ? {
                 name: event.name,
-                closed: event.closed,
+                // Open of dicht volgt de server, tenzij hier nog iets wacht;
+                // dat regelt mergeRemoteDetails.
+                closed: remote.closed,
                 groupId: remote.groupId,
                 people: byId(event.people, remote.people),
                 menu: byId(event.menu, remote.menu),
@@ -988,10 +1066,42 @@ export const useStore = create<StoreState>()(
           events: mapEvent(get().events, eventId, (event) => ({
             ...event,
             name: details.name,
-            closed: details.closed,
+            closed: event.closedPending ? event.closed : details.closed,
             groupId: details.groupId ?? event.groupId ?? null,
             people: details.people,
             menu: details.menu,
+          })),
+        }),
+
+      resendClosed: (eventId) =>
+        set({
+          events: mapEvent(get().events, eventId, (event) =>
+            event.closed ? { ...event, closedPending: true } : event
+          ),
+        }),
+
+      mergeRemoteClosed: (eventId, closed) => {
+        const event = get().events.find((candidate) => candidate.id === eventId);
+        // Loopt bij elke synchronisatie en is bijna altijd gelijk; dan niets schrijven.
+        if (!event || event.closedPending || event.closed === closed) return;
+        set({
+          events: mapEvent(get().events, eventId, (current) => ({ ...current, closed })),
+        });
+      },
+
+      settleClosed: (eventId, closed) =>
+        set({
+          events: mapEvent(get().events, eventId, (event) =>
+            event.closed === closed ? { ...event, closedPending: false } : event
+          ),
+        }),
+
+      dropClosedChange: (eventId, serverClosed) =>
+        set({
+          events: mapEvent(get().events, eventId, (event) => ({
+            ...event,
+            closed: serverClosed,
+            closedPending: false,
           })),
         }),
 
@@ -1050,7 +1160,7 @@ export const useStore = create<StoreState>()(
         ...state,
         events: state.events.filter((event) => !event.demo),
       }),
-      version: 16,
+      version: 17,
       /**
        * Version 1 stored a running count per person per item. Version 2 stores
        * the order log instead. Each old count becomes a single entry carrying
@@ -1278,6 +1388,19 @@ export const useStore = create<StoreState>()(
           delete state.tallyMode;
         }
 
+        if (fromVersion < 17) {
+          // Rekeningen kunnen dicht, en de app opent de nieuwste tenzij er een
+          // gekozen is. Wat vroeger "als laatste geopend" heette is geen keuze.
+          state.homeChosenAt = null;
+          // Open of dicht reist niet meer vanzelf mee. Wat een beheertelefoon
+          // dichtzette en misschien nog niet verstuurde, gaat zo alsnog.
+          state.events = (state.events ?? []).map((event: AppEvent) =>
+            event.closed && event.share?.role === 'admin'
+              ? { ...event, closedPending: true }
+              : event
+          );
+        }
+
         return state;
       },
     }
@@ -1285,20 +1408,59 @@ export const useStore = create<StoreState>()(
 );
 
 /**
- * De lijst waar de app mee opent: de lopende rekening die als laatste is
- * geopend, of anders de nieuwste. Undefined als deze telefoon er geen heeft.
+ * De lopende rekening in gebruik: waar de app mee opent. Undefined als deze
+ * telefoon er geen heeft.
+ *
+ * De nieuwste open rekening, tenzij er op dit toestel een andere is gekozen
+ * nadat die nieuwste erbij kwam. Zo gaat de bar-iPad vanzelf over op de volgende
+ * lijst, en blijft een bewuste keuze staan. Is alles dicht, dan de nieuwste: die
+ * is te lezen en biedt aan een nieuwe te starten.
  *
  * Alleen een lopende rekening telt. Een evenement is er één avond; wie de app
- * daarna opent wil niet in een feest van vorige maand terechtkomen. En met
- * meer dan één rekening is de laatst gebruikte de enige keuze die niemand
- * hoeft uit te leggen: wie de oude rekening gebruikt blijft daar, wie een
- * nieuw seizoen begint komt vanzelf bij de nieuwe uit.
+ * daarna opent wil niet in een feest van vorige maand terechtkomen.
  */
+export function pickHomeList(
+  events: AppEvent[],
+  chosenId: string | null,
+  chosenAt: number | null
+): AppEvent | undefined {
+  const tabs = events
+    .filter((event) => event.kind === 'tab' && !event.demo)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const open = tabs.filter((event) => !event.closed);
+  if (open.length === 0) return tabs[0];
+  const chosen = open.find((event) => event.id === chosenId);
+  // Een rekening die na de keuze is gemaakt, haalt de keuze in, ook als hij
+  // intussen alweer dicht is: een oude keuze komt niet later weer boven.
+  return chosen && chosenAt !== null && chosenAt >= tabs[0].createdAt ? chosen : open[0];
+}
+
 export function useHomeList(): AppEvent | undefined {
-  return useStore((state) => {
-    const tabs = state.events.filter((event) => event.kind === 'tab' && !event.demo);
-    return tabs.find((event) => event.id === state.homeTabId) ?? tabs[0];
+  return useStore((state) => pickHomeList(state.events, state.homeTabId, state.homeChosenAt));
+}
+
+/**
+ * De lijst wiens correctiecode het deel achter de code bewaakt.
+ *
+ * Meestal de rekening in gebruik. Maar die kan op een ander toestel zijn gemaakt
+ * en hier vanzelf binnengekomen: dan is dit toestel daar geen beheerder, of er
+ * is nog geen code. Het slot mag daar niet door openvallen, dus dan geldt de
+ * code van de nieuwste rekening waar dit toestel wel beheerder van is en een
+ * code heeft.
+ */
+export function useCodeList(): AppEvent | undefined {
+  const home = useHomeList();
+  const guarded = useStore((state) => {
+    let found: AppEvent | undefined;
+    for (const event of state.events) {
+      if (event.kind !== 'tab' || event.demo || !event.correctionPin) continue;
+      if (!isAdminDevice(event)) continue;
+      if (!found || event.createdAt > found.createdAt) found = event;
+    }
+    return found;
   });
+  if (!home || (isAdminDevice(home) && home.correctionPin)) return home;
+  return guarded ?? home;
 }
 
 /**

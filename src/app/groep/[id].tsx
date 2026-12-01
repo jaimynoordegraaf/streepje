@@ -7,10 +7,10 @@
  *
  * - **Ophalen**: een lijst van de groep die nog niet op dit toestel staat.
  * - **Bijwerken**: de nieuwste stand van de server op dit toestel zetten. Dat
- *   haalt alleen op. Namen, prijzen, betalingen en afgesloten gaan niet de
- *   andere kant op, zodat een toestel dat lang niet open was niets van een
- *   ander ongedaan kan maken. Alleen turven die hier nog wachten gaan mee; die
- *   worden op de server alleen toegevoegd.
+ *   haalt alleen op. Namen, prijzen en betalingen gaan niet de andere kant op,
+ *   zodat een toestel dat lang niet open was niets van een ander ongedaan kan
+ *   maken. Alleen wat hier nog wacht gaat mee: turven, die op de server alleen
+ *   worden toegevoegd, en een afsluiting of heropening die hier is gedaan.
  * - **Beheerders van deze lijst**: wie mag corrigeren, met de correctiecode,
  *   zoals het was.
  * - **Verwijderen, voor iedereen**: een beheerder van deze lijst (met zijn
@@ -31,6 +31,7 @@ import { whenAlertClosed } from '@/components/modals';
 import { PinModal } from '@/components/pin-modal';
 import { Text } from '@/components/text';
 import { Button, Card, EmptyState, Screen, SectionTitle, useBottomInset } from '@/components/ui';
+import { sendClosed } from '@/lib/closing';
 import { describeError } from '@/lib/errors';
 import { formatDate } from '@/lib/export';
 import { groupErrorText, listPlace, placeLabel } from '@/lib/group-lists';
@@ -214,6 +215,8 @@ export default function GroupListScreen() {
         markEntriesSynced(event.id, rows.map((row) => row.id).filter((entryId) => !dropped.has(entryId)));
         dropEntries(event.id, refused);
       }
+      // Mislukt dit, dan blijft het wachten en komt het ophalen toch.
+      await sendClosed(event.id).catch(() => {});
       try {
         const fresh = await fetchSession(event.id);
         pullRemote(event.id, fresh, isAdminDevice(event));

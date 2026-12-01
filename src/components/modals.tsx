@@ -222,8 +222,8 @@ export function ItemFormModal({
         </View>
         <Text style={{ color: theme.textDim, fontSize: 13, lineHeight: 18 }}>
           {chosenLedger === 'overig'
-            ? 'Overig telt in de kwartaalexport als bedrag, niet als aantal. Daar hoort bijvoorbeeld een BBQ.'
-            : 'In de kwartaalexport telt dit item mee als aantal in deze kolom.'}
+            ? 'Overig telt in de export voor de penningmeester als bedrag, niet als aantal. Daar hoort bijvoorbeeld een BBQ.'
+            : 'In de export voor de penningmeester telt dit item mee als aantal in deze kolom.'}
         </Text>
 
         <View style={{ flexDirection: 'row', gap: space.sm }}>
@@ -246,8 +246,8 @@ export function ItemFormModal({
  * Kiezen over welke periode de export gaat.
  *
  * De penningmeester plakt per blok één periode in zijn spreadsheet, en voor de
- * lopende rekening is dat per kwartaal. Een evenement van één avond heeft maar
- * één keuze, en dan slaat het scherm die vraag over.
+ * lopende rekening is dat per tertaal. Valt alles in één tertaal, dan is er maar
+ * één keuze en slaat het scherm die vraag over.
  */
 export function PeriodModal<T extends { label: string }>({
   visible,

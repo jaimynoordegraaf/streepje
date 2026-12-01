@@ -257,7 +257,7 @@ export function buildPersonRequest(event: AppEvent, person: Person): string {
 
 // De berekening voor de penningmeester staat in treasurer.ts; hier alleen
 // het wegschrijven en delen van het bestand.
-export { periodsInEvent, wholeEventPeriod, type Period } from './treasurer';
+export { exportChoices, type Period } from './treasurer';
 
 /** Make a safe filename out of the event name, e.g. "BBQ 12 Sept" -> "bbq-12-sept". */
 function slugify(name: string): string {

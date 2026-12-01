@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { flushLeftovers, sendClosed } from './closing';
 import { useStore } from './store';
 import { ensureSignedIn, isSyncConfigured } from './supabase';
 import {
@@ -33,6 +34,7 @@ export type SyncStatus = 'off' | 'connecting' | 'live' | 'offline' | 'gone';
 export function useEventSync(event: AppEvent | undefined) {
   const mergeRemoteEntries = useStore((state) => state.mergeRemoteEntries);
   const mergeRemoteDetails = useStore((state) => state.mergeRemoteDetails);
+  const mergeRemoteClosed = useStore((state) => state.mergeRemoteClosed);
   const markEntriesSynced = useStore((state) => state.markEntriesSynced);
   const dropEntries = useStore((state) => state.dropEntries);
   const noteSynced = useStore((state) => state.noteSynced);
@@ -58,13 +60,15 @@ export function useEventSync(event: AppEvent | undefined) {
   const shared = Boolean(event?.share) && isSyncConfigured;
   const pending = event?.unsyncedEntryIds.length ?? 0;
 
-  /** Changing any of this means the shared copy needs updating. */
+  /**
+   * Changing any of this means the shared copy needs updating. Open or closed is
+   * not part of it: that travels on its own, below.
+   */
   const detailsSignature = useMemo(
     () =>
       event
         ? JSON.stringify({
             name: event.name,
-            closed: event.closed,
             people: event.people,
             menu: event.menu,
           })
@@ -107,6 +111,8 @@ export function useEventSync(event: AppEvent | undefined) {
 
         // Entries are safe to merge always: they are only ever added to.
         // Details are not, so an unsaved local edit wins until it is pushed.
+        // Open or closed follows the server, unless it was changed on this phone.
+        mergeRemoteClosed(eventId, remote.closed);
         if (!localIsAhead()) mergeRemoteDetails(eventId, remote);
         mergeRemoteEntries(eventId, remote.entries);
         noteSynced(eventId);
@@ -120,6 +126,7 @@ export function useEventSync(event: AppEvent | undefined) {
             fetchSession(eventId)
               .then((fresh) => {
                 if (cancelled) return;
+                mergeRemoteClosed(eventId, fresh.closed);
                 if (!localIsAhead()) mergeRemoteDetails(eventId, fresh);
                 mergeRemoteEntries(eventId, fresh.entries);
               })
@@ -140,7 +147,40 @@ export function useEventSync(event: AppEvent | undefined) {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [shared, eventId, attempt, mergeRemoteDetails, mergeRemoteEntries, noteSynced, setShareRole]);
+  }, [
+    shared,
+    eventId,
+    attempt,
+    mergeRemoteClosed,
+    mergeRemoteDetails,
+    mergeRemoteEntries,
+    noteSynced,
+    setShareRole,
+  ]);
+
+  // Afsluiten of heropenen dat op dit toestel is gedaan. Lukt het niet, dan na
+  // een poosje opnieuw; de rest van de synchronisatie wacht er niet op.
+  const closedPending = Boolean(event?.closedPending);
+  const closedWanted = event?.closed;
+  const [closedAttempt, setClosedAttempt] = useState(0);
+  useEffect(() => {
+    if (status !== 'live' || !eventId || !closedPending) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    sendClosed(eventId).catch((error) => {
+      console.warn('streepje: afsluiten versturen lukte niet', error);
+      if (!cancelled) timer = setTimeout(() => setClosedAttempt((value) => value + 1), 15000);
+    });
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [status, eventId, closedPending, closedWanted, closedAttempt]);
+
+  // Weer verbinding: dan ook wat er nog wacht van lijsten die niet openstaan.
+  useEffect(() => {
+    if (status === 'live') void flushLeftovers();
+  }, [status]);
 
   // Drain the queue of orders logged on this device.
   useEffect(() => {

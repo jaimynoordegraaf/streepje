@@ -530,10 +530,11 @@ create trigger session_people_guard
   for each row execute function public.guard_people();
 
 -- What a list is, its join code, and who made it are fixed at creation. Phones
--- may rename a list; only an admin may close or reopen it, since a closed event
--- takes no more turfs, and a season tab is never closed. A change to anything
--- else is ignored. The join code matters beyond tidiness: any phone that joined
--- could otherwise change it and lock everyone else out of joining.
+-- may rename a list; only an admin may close it, since a closed list takes no
+-- more turfs, and only reopen_session below may open it again: an admin phone
+-- with an old copy must not reopen a list just by syncing (see 023). A change to
+-- anything else is ignored. The join code matters beyond tidiness: any phone
+-- that joined could otherwise change it and lock everyone else out of joining.
 create or replace function public.guard_session()
 returns trigger language plpgsql security definer
 set search_path = public as $$
@@ -564,8 +565,9 @@ begin
   if not public.is_admin(old.id) then
     new.closed := old.closed;
   end if;
-  if new.kind = 'tab' then
-    new.closed := false;
+  if old.closed and new.closed is distinct from true
+     and coalesce(current_setting('streepje.reopen', true), '') <> old.id then
+    new.closed := true;
   end if;
   return new;
 end;
@@ -575,6 +577,23 @@ drop trigger if exists sessions_guard on public.sessions;
 create trigger sessions_guard
   before update on public.sessions
   for each row execute function public.guard_session();
+
+create or replace function public.reopen_session(p_session_id text)
+returns void language plpgsql security definer
+set search_path = public as $$
+begin
+  if auth.uid() is null or not public.is_admin(p_session_id) then
+    raise exception 'Only an admin may reopen a list';
+  end if;
+  -- Only for this transaction, and cleared again straight away.
+  perform set_config('streepje.reopen', p_session_id, true);
+  update public.sessions set closed = false where id = p_session_id;
+  perform set_config('streepje.reopen', '', true);
+end;
+$$;
+
+revoke all on function public.reopen_session(text) from public, anon;
+grant execute on function public.reopen_session(text) to authenticated;
 
 -- ------------------------------------------------------------- policies ----
 

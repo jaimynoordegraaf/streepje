@@ -16,7 +16,8 @@ import { Text } from '@/components/text';
 import { PromptModal, whenAlertClosed } from '@/components/modals';
 import { PinModal } from '@/components/pin-modal';
 import { Button, Card, EmptyState, Screen, SectionTitle, useBottomInset } from '@/components/ui';
-import { correctionsUnlocked, isAdminDevice, unlockCorrections } from '@/lib/pin';
+import { useListActions } from '@/components/use-list-actions';
+import { correctionsUnlocked, isAdminDevice } from '@/lib/pin';
 import { useEvent, useStore } from '@/lib/store';
 import { space, useTheme } from '@/theme';
 
@@ -28,14 +29,13 @@ export default function SetupScreen() {
 
   const renameEvent = useStore((state) => state.renameEvent);
   const deleteEvent = useStore((state) => state.deleteEvent);
-  const setEventClosed = useStore((state) => state.setEventClosed);
   const setCorrectionPin = useStore((state) => state.setCorrectionPin);
 
   const [renamingEvent, setRenamingEvent] = useState(false);
   // 'change' asks for the current code first, then for the new one.
   const [pinStep, setPinStep] = useState<'none' | 'set' | 'change' | 'change-new'>('none');
   const [deleteAsk, setDeleteAsk] = useState<'verify' | 'set' | null>(null);
-  const [reopenAsk, setReopenAsk] = useState<'verify' | 'set' | null>(null);
+  const actions = useListActions(id);
   const bottomInset = useBottomInset();
 
   if (!event) {
@@ -87,36 +87,6 @@ export default function SetupScreen() {
         },
       ]
     );
-  };
-
-  /**
-   * Closing freezes the evening: no more turfs and no new people. Closing is
-   * confirmed once. Reopening needs the PIN, because it lets turfs be added to
-   * an evening whose money may already have been counted.
-   */
-  const confirmClose = () => {
-    Alert.alert(
-      `${event.name} afsluiten?`,
-      'Daarna kan er niet meer geturfd worden en kan er niemand meer bij. Betalingen en exporteren blijven werken. Heropenen kan alleen met de correctiecode.',
-      [
-        { text: 'Annuleren', style: 'cancel' },
-        { text: 'Afsluiten', onPress: () => setEventClosed(id, true) },
-      ]
-    );
-  };
-
-  const requestReopen = () => {
-    if (correctionsUnlocked(id)) {
-      setEventClosed(id, false);
-      return;
-    }
-    setReopenAsk(event.correctionPin ? 'verify' : 'set');
-  };
-
-  const reopen = () => {
-    unlockCorrections(id);
-    setEventClosed(id, false);
-    setReopenAsk(null);
   };
 
   return (
@@ -176,21 +146,19 @@ export default function SetupScreen() {
 
         <View style={{ gap: space.sm }}>
           <SectionTitle>Afronden</SectionTitle>
-          {/* A season tab runs for good, so there is nothing to close. */}
-          {event.kind === 'event' && isAdminDevice(event) ? (
+          {isAdminDevice(event) ? (
             <Button
-              title={event.closed ? 'Evenement heropenen' : 'Evenement afsluiten'}
+              title={`${noun} ${event.closed ? 'heropenen' : 'afsluiten'}`}
               variant="secondary"
-              onPress={event.closed ? requestReopen : confirmClose}
+              onPress={event.closed ? actions.reopen : () => actions.close()}
             />
-          ) : null}
-          {event.kind === 'event' && !isAdminDevice(event) ? (
+          ) : (
             <Text style={{ color: theme.textDim, fontSize: 13, lineHeight: 19 }}>
               {event.closed
-                ? 'Dit evenement is afgesloten. Alleen een beheertelefoon kan het heropenen.'
-                : 'Alleen een beheertelefoon kan dit evenement afsluiten.'}
+                ? `${noun === 'Lijst' ? 'Deze lijst' : 'Dit evenement'} is afgesloten. Alleen een beheertelefoon kan heropenen.`
+                : `Alleen een beheertelefoon kan ${noun === 'Lijst' ? 'deze lijst' : 'dit evenement'} afsluiten.`}
             </Text>
-          ) : null}
+          )}
           <Button title={`${noun} verwijderen`} variant="danger" onPress={confirmDeleteEvent} />
         </View>
       </ScrollView>
@@ -253,24 +221,7 @@ export default function SetupScreen() {
         }}
       />
 
-      <PinModal
-        visible={reopenAsk !== null}
-        mode={reopenAsk === 'set' ? 'set' : 'verify'}
-        eventId={id}
-        record={event.correctionPin}
-        title="Evenement heropenen"
-        explanation={
-          reopenAsk === 'set'
-            ? 'Er is nog geen correctiecode. Kies er een; die is vanaf nu nodig om te heropenen en om turfjes weg te halen.'
-            : 'Voer de code in om dit evenement te heropenen.'
-        }
-        onCancel={() => setReopenAsk(null)}
-        onVerified={reopen}
-        onSet={(record) => {
-          setCorrectionPin(id, record);
-          reopen();
-        }}
-      />
+      {actions.modals}
     </Screen>
   );
 }

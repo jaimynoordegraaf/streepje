@@ -30,18 +30,14 @@ import { Alert, Pressable, ScrollView, View } from 'react-native';
 import { PeriodModal } from '@/components/modals';
 import { Text } from '@/components/text';
 import { Card, EmptyState, Screen, SectionTitle, useBottomInset } from '@/components/ui';
+import { useListActions } from '@/components/use-list-actions';
 import { useBeheerIdle } from '@/lib/beheer';
 import { describeError } from '@/lib/errors';
-import {
-  exportLogXlsx,
-  exportTreasurerCsv,
-  periodsInEvent,
-  wholeEventPeriod,
-} from '@/lib/export';
+import { exportChoices, exportLogXlsx, exportTreasurerCsv } from '@/lib/export';
 import { listPlace, placeLabel } from '@/lib/group-lists';
 import { isAdminDevice, unlockSecondsLeft } from '@/lib/pin';
 import { shareLine } from '@/lib/share-status';
-import { useEvent, useHomeList, useStore } from '@/lib/store';
+import { useCodeList, useEvent, useHomeList, useStore } from '@/lib/store';
 import { isSyncConfigured } from '@/lib/supabase';
 import { useStartTour } from '@/lib/tour';
 import { updateLines, useAppUpdate } from '@/lib/updates';
@@ -129,6 +125,8 @@ export function BeheerPage({ id }: { id?: string }) {
   const router = useRouter();
   const event = useEvent(id);
   const home = useHomeList();
+  // Wiens code Beheer bewaakt; meestal dezelfde lijst (zie `useCodeList`).
+  const codeList = useCodeList();
   const eventCount = useStore((state) => state.events.filter((candidate) => !candidate.demo).length);
   const group = useStore((state) => state.group);
   const groupListCount = useStore(
@@ -138,22 +136,25 @@ export function BeheerPage({ id }: { id?: string }) {
       ).length
   );
   const startTour = useStartTour();
+  const actions = useListActions(id);
   const update = useAppUpdate();
   const bottomInset = useBottomInset();
   const [busy, setBusy] = useState(false);
   const [choosingPeriod, setChoosingPeriod] = useState(false);
   // De seconden die de code nog openstaat, voor de regel in de stand van zaken.
-  const [secondsLeft, setSecondsLeft] = useState(() => (home ? unlockSecondsLeft(home.id) : 0));
+  const [secondsLeft, setSecondsLeft] = useState(() =>
+    codeList ? unlockSecondsLeft(codeList.id) : 0
+  );
 
   useBeheerIdle();
 
   useEffect(() => {
-    if (!home) return;
-    const tick = () => setSecondsLeft(unlockSecondsLeft(home.id));
+    if (!codeList) return;
+    const tick = () => setSecondsLeft(unlockSecondsLeft(codeList.id));
     tick();
     const timer = setInterval(tick, 5000);
     return () => clearInterval(timer);
-  }, [home]);
+  }, [codeList]);
 
   // Een lijst die er niet meer is, bijvoorbeeld na het verwijderen vanuit Deze lijst.
   if (id && !event) {
@@ -207,9 +208,47 @@ export function BeheerPage({ id }: { id?: string }) {
       () =>
         router.push({ pathname, params: { id } });
 
+    // Afsluiten, heropenen en de volgende rekening: alleen op een beheertoestel.
+    // Een evenement sluit je bij "Naam, code en afsluiten".
+    const listRows: Row[] = [];
+    if (tab && isAdminDevice(event)) {
+      const next = home && !home.closed && home.id !== event.id ? home : null;
+      if (!event.closed) {
+        listRows.push(
+          {
+            key: 'close',
+            label: 'Lijst afsluiten',
+            hint: 'Strepen stopt, alles blijft te zien',
+            onPress: () => actions.close(),
+          },
+          {
+            key: 'next',
+            label: 'Nieuwe lijst starten',
+            hint: 'Voor het volgende tertaal, of als er rijen vol zijn',
+            onPress: () => actions.startNext(),
+          }
+        );
+      } else {
+        if (!next) {
+          listRows.push({
+            key: 'next',
+            label: 'Nieuwe lijst starten',
+            hint: 'Met de leden en het menu van deze',
+            onPress: () => actions.startNext(),
+          });
+        }
+        listRows.push({
+          key: 'reopen',
+          label: 'Lijst heropenen',
+          hint: 'Daarna kan er weer gestreept worden',
+          onPress: actions.reopen,
+        });
+      }
+    }
+
     groups.push({
       title: 'Afrekenen',
-      subtitle: 'Na een avond of aan het eind van de maand',
+      subtitle: tab ? 'Na een avond of aan het eind van een tertaal' : 'Na een avond',
       rows: [
         {
           key: 'totals',
@@ -220,11 +259,11 @@ export function BeheerPage({ id }: { id?: string }) {
         {
           key: 'treasurer',
           label: 'Export penningmeester',
-          hint: busy ? 'Bezig…' : 'Kwartaal kiezen en delen',
+          hint: busy ? 'Bezig…' : 'Het blok voor zijn sheet',
           onPress: () => {
-            const periods = periodsInEvent(event);
-            if (periods.length <= 1) {
-              void runExport(() => exportTreasurerCsv(event, periods[0] ?? wholeEventPeriod(event)));
+            const periods = exportChoices(event);
+            if (periods.length === 1) {
+              void runExport(() => exportTreasurerCsv(event, periods[0]));
               return;
             }
             setChoosingPeriod(true);
@@ -236,6 +275,7 @@ export function BeheerPage({ id }: { id?: string }) {
           hint: busy ? 'Bezig…' : 'Het hele logboek, om na te kijken of door te sturen',
           onPress: () => void runExport(() => exportLogXlsx(event)),
         },
+        ...listRows,
       ],
     });
 
@@ -381,6 +421,12 @@ export function BeheerPage({ id }: { id?: string }) {
                 <Pill label="Geen beheertelefoon" tone="plain" />
               )}
               <Pill label={placeLabel(listPlace(event, group?.id ?? null))} tone="plain" />
+              {event.closedPending ? (
+                <Pill
+                  label={`${event.closed ? 'Afsluiten' : 'Heropenen'} nog te versturen`}
+                  tone="plain"
+                />
+              ) : null}
               {event.unsyncedEntryIds.length > 0 && event.share ? (
                 <Pill
                   label={`${event.unsyncedEntryIds.length} nog te versturen`}
@@ -444,13 +490,14 @@ export function BeheerPage({ id }: { id?: string }) {
 
       <PeriodModal
         visible={choosingPeriod && event !== undefined}
-        periods={event ? periodsInEvent(event) : []}
+        periods={event ? exportChoices(event) : []}
         onCancel={() => setChoosingPeriod(false)}
         onSubmit={(period) => {
           setChoosingPeriod(false);
           if (event) void runExport(() => exportTreasurerCsv(event, period));
         }}
       />
+      {actions.modals}
     </Screen>
   );
 }

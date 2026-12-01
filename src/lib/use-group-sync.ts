@@ -11,6 +11,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 
+import { flushLeftovers } from '@/lib/closing';
 import { newJoinCode, useStore } from '@/lib/store';
 import { isSyncConfigured } from '@/lib/supabase';
 import {
@@ -82,6 +83,9 @@ export async function putIntoGroup(eventId: string): Promise<void> {
       const { joinCode, refusedEntryIds } = await hostSession(event, newJoinCode());
       state.dropEntries(eventId, refusedEntryIds);
       state.setShare(eventId, { joinCode, role: 'admin', lastSyncedAt: Date.now() });
+      // Een lijst die al dicht was voor hij de server haalde: de server maakt
+      // hem open aan, dus het afsluiten gaat er apart achteraan (closing.ts).
+      state.resendClosed(eventId);
       if (state.deviceName) await setMemberName(eventId, state.deviceName).catch(() => {});
     }
     await attachToGroup(eventId, group.id);
@@ -122,10 +126,17 @@ export function useGroupSync(syncOnFocus = false) {
         }
       }
 
+      await flushLeftovers();
+
       const known = new Set(useStore.getState().events.map((event) => event.id));
       for (const listing of await fetchGroupSessions(group.id)) {
-        if (known.has(listing.id) || listing.closed) continue;
-        await fetchIntoDevice(listing);
+        if (known.has(listing.id)) {
+          // Een lijst die ergens anders is afgesloten of heropend, ook als hij
+          // hier niet openstaat: anders klopt Alle lijsten niet.
+          useStore.getState().mergeRemoteClosed(listing.id, listing.closed);
+          continue;
+        }
+        if (!listing.closed) await fetchIntoDevice(listing);
       }
     } catch {
       // Geen bereik of de server is er even niet. Niets aan de hand: de lijsten

@@ -7,9 +7,11 @@ import { Text } from '@/components/text';
 import { useNewList } from '@/components/new-list';
 import { UpdateBar } from '@/components/update-bar';
 import { BottomBar, Button, Card, EmptyState, HeaderButton, Screen } from '@/components/ui';
+import { useListActions } from '@/components/use-list-actions';
 import { formatDate } from '@/lib/export';
 import { formatCents } from '@/lib/money';
-import { useStore } from '@/lib/store';
+import { isAdminDevice } from '@/lib/pin';
+import { useHomeList, useStore } from '@/lib/store';
 import { useGroupSync } from '@/lib/use-group-sync';
 import {
   activePeople,
@@ -20,7 +22,7 @@ import {
 import type { AppEvent } from '@/lib/types';
 import { radius, space, useTheme } from '@/theme';
 
-function Chip({ label, color }: { label: string; color: string }) {
+function Chip({ label, color, fill }: { label: string; color: string; fill?: string }) {
   const theme = useTheme();
   return (
     <View
@@ -28,14 +30,29 @@ function Chip({ label, color }: { label: string; color: string }) {
         paddingHorizontal: space.sm,
         paddingVertical: 3,
         borderRadius: radius.pill,
-        backgroundColor: theme.chip,
+        backgroundColor: fill ?? theme.chip,
       }}>
       <Text style={{ color, fontSize: 12, fontWeight: '600' }}>{label}</Text>
     </View>
   );
 }
 
-function EventRow({ event, onPress }: { event: AppEvent; onPress: () => void }) {
+function EventRow({
+  event,
+  onPress,
+  inUse = false,
+  newest = false,
+  onUse,
+}: {
+  event: AppEvent;
+  onPress: () => void;
+  /** De lopende rekening waar de app mee opent. */
+  inUse?: boolean;
+  /** De nieuwste lopende rekening. */
+  newest?: boolean;
+  /** Alleen bij een open rekening die niet in gebruik is. */
+  onUse?: () => void;
+}) {
   const theme = useTheme();
   const tab = event.kind === 'tab';
   const total = eventTotalCents(event);
@@ -77,10 +94,18 @@ function EventRow({ event, onPress }: { event: AppEvent; onPress: () => void }) 
         </View>
 
         {tab || event.closed ? (
-          <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md }}>
             {tab ? <Chip label="Lopende rekening" color={theme.link} /> : null}
+            {inUse ? <Chip label="Nu in gebruik" color={theme.onAccent} fill={theme.accent} /> : null}
+            {newest ? (
+              <Chip label="Nieuwste" color={theme.onHighlight} fill={theme.highlight} />
+            ) : null}
             {event.closed ? <Chip label="Afgesloten" color={theme.textDim} /> : null}
           </View>
+        ) : null}
+
+        {onUse ? (
+          <Button title="Gebruik deze" onPress={onUse} style={{ marginTop: space.md }} />
         ) : null}
       </Card>
     </Pressable>
@@ -102,18 +127,24 @@ export default function ListsScreen() {
   // deze telefoon staan, en naar beneden trekken haalt ze opnieuw op.
   const { group, fetching, syncGroup } = useGroupSync(true);
 
-  // The season tab is where most evenings happen, so it sits at the top, and
-  // closed events are finished, so they sink to the bottom. Within each group
-  // the order is the store's: newest first. De voorbeeldlijst van de
-  // rondleiding staat hier niet: de rondleiding komt hier niet langs.
+  const setHomeTab = useStore((state) => state.setHomeTab);
+  const home = useHomeList();
+  const actions = useListActions(home?.id);
+
+  // The season tab is where most evenings happen, so the tabs sit at the top,
+  // newest first, whether open or closed. Closed events are finished, so they
+  // sink to the bottom; events otherwise keep the store's order. De
+  // voorbeeldlijst van de rondleiding staat hier niet: de rondleiding komt hier
+  // niet langs.
   const ordered = useMemo(() => {
     const real = events.filter((event) => !event.demo);
     return [
-      ...real.filter((event) => event.kind === 'tab'),
+      ...real.filter((event) => event.kind === 'tab').sort((a, b) => b.createdAt - a.createdAt),
       ...real.filter((event) => event.kind !== 'tab' && !event.closed),
       ...real.filter((event) => event.kind !== 'tab' && event.closed),
     ];
   }, [events]);
+  const newestTab = ordered.find((event) => event.kind === 'tab')?.id;
 
   return (
     <Screen
@@ -122,7 +153,24 @@ export default function ListsScreen() {
           <UpdateBar />
           <BottomBar>
             {/* Meedoen gaat via de groep (Beheer › Groep), niet meer per lijst. */}
-            <Button title="Nieuw" onPress={newList.start} style={{ flex: 1 }} />
+            {home && isAdminDevice(home) ? (
+              <>
+                <Button
+                  title="Nieuw"
+                  variant="secondary"
+                  onPress={newList.start}
+                  style={{ flex: 1 }}
+                />
+                {/* De volgende lopende rekening, met de leden van die in gebruik. */}
+                <Button
+                  title="Volgende streeplijst"
+                  onPress={() => actions.startNext()}
+                  style={{ flex: 2 }}
+                />
+              </>
+            ) : (
+              <Button title="Nieuw" onPress={newList.start} style={{ flex: 1 }} />
+            )}
           </BottomBar>
         </>
       }>
@@ -151,11 +199,19 @@ export default function ListsScreen() {
           <EventRow
             event={item}
             onPress={() => router.push({ pathname: '/event/[id]', params: { id: item.id } })}
+            inUse={item.id === home?.id && !item.closed}
+            newest={item.id === newestTab}
+            onUse={
+              item.kind === 'tab' && !item.closed && item.id !== home?.id
+                ? () => setHomeTab(item.id)
+                : undefined
+            }
           />
         )}
       />
 
       {newList.modal}
+      {actions.modals}
     </Screen>
   );
 }

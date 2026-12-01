@@ -8,13 +8,12 @@ import { Button, Card, EmptyState, Screen, useBottomInset } from '@/components/u
 import { describeError } from '@/lib/errors';
 import { PeriodModal, PromptModal } from '@/components/modals';
 import {
+  exportChoices,
   exportCsv,
   exportTreasurerCsv,
   formatDateTime,
-  periodsInEvent,
   sharePersonRequest,
   shareSummary,
-  wholeEventPeriod,
 } from '@/lib/export';
 import { parsePrice } from '@/lib/money';
 import { formatCents } from '@/lib/money';
@@ -168,19 +167,16 @@ export default function TotalsScreen() {
                   disabled={busy}
                   onPress={() => runExport(() => shareSummary(event))}
                 />
-                {/* Het blok voor de kwartaalfactuur. Een lopende rekening loopt
-                    over meerdere kwartalen, dus daar vraagt de app eerst welke;
-                    een evenement van één avond is zelf de periode. */}
+                {/* Het blok voor de factuur van de penningmeester. Loopt een lijst
+                    over meer dan één tertaal, dan vraagt de app eerst welke. */}
                 <Button
                   title="Export penningmeester"
                   variant="secondary"
                   disabled={busy}
                   onPress={() => {
-                    const periods = periodsInEvent(event);
-                    if (periods.length <= 1) {
-                      runExport(() =>
-                        exportTreasurerCsv(event, periods[0] ?? wholeEventPeriod(event))
-                      );
+                    const periods = exportChoices(event);
+                    if (periods.length === 1) {
+                      runExport(() => exportTreasurerCsv(event, periods[0]));
                       return;
                     }
                     setChoosingPeriod(true);
@@ -392,7 +388,7 @@ export default function TotalsScreen() {
 
       <PeriodModal
         visible={choosingPeriod}
-        periods={periodsInEvent(event)}
+        periods={exportChoices(event)}
         onCancel={() => setChoosingPeriod(false)}
         onSubmit={(period) => {
           setChoosingPeriod(false);

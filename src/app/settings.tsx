@@ -9,7 +9,7 @@ import { Choice, PromptModal } from '@/components/modals';
 import { PinModal } from '@/components/pin-modal';
 import { Button, Card, Screen, SectionTitle, useBottomInset } from '@/components/ui';
 import { correctionBlock } from '@/lib/pin';
-import { useHomeList, useStore } from '@/lib/store';
+import { useCodeList, useStore } from '@/lib/store';
 import { setMemberName } from '@/lib/sync';
 import type { Display } from '@/lib/types';
 import { versionLine } from '@/lib/version';
@@ -25,7 +25,7 @@ export default function SettingsScreen() {
   const display = useStore((state) => state.display);
   const setDisplay = useStore((state) => state.setDisplay);
   const setCorrectionPin = useStore((state) => state.setCorrectionPin);
-  const home = useHomeList();
+  const home = useCodeList();
   // De stand waar de schakelaar naartoe wil, zolang de code nog gevraagd wordt.
   const [switching, setSwitching] = useState<{ to: Display; mode: 'verify' | 'set' } | null>(null);
 

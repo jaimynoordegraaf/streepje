@@ -1,5 +1,5 @@
 /**
- * Het blok dat de penningmeester in zijn kwartaalsheet plakt.
+ * Het blok dat de penningmeester in zijn sheet plakt, per tertaal.
  *
  * Die sheet is ouder dan deze app en heeft een vaste indeling: per streeplijst
  * één blok, met per lid een rij en vaste kolommen. De app verzint daar niets
@@ -19,47 +19,63 @@ import { csvRow, formatDate, formatDateTime } from './csv';
 import { guestsOf, isGuestOfMember } from './guests';
 import { LEDGER } from './ledger';
 import { centsToPlainNumber } from './money';
+import { tertaalLabel, tertaalOf } from './periods';
 import { activePeople, paysTonight } from './totals';
 import type { AppEvent } from './types';
 
-export type Period = { label: string; from: number; to: number; quarter: number };
+/** `tertaal` is 1 (jan–apr), 2 (mei–aug) of 3 (sep–dec): het vakje "Periode". */
+export type Period = { label: string; from: number; to: number; tertaal: number };
 
-const startOfQuarter = (year: number, quarter: number) =>
-  new Date(year, (quarter - 1) * 3, 1).getTime();
-const endOfQuarter = (year: number, quarter: number) =>
-  new Date(year, quarter * 3, 1).getTime() - 1;
+const startOfTertaal = (year: number, tertaal: number) =>
+  new Date(year, (tertaal - 1) * 4, 1).getTime();
+const endOfTertaal = (year: number, tertaal: number) =>
+  new Date(year, tertaal * 4, 1).getTime() - 1;
 
-/** De kwartalen waarin in deze lijst daadwerkelijk is geturfd, nieuwste eerst. */
+/** De tertalen waarin in deze lijst daadwerkelijk is geturfd, nieuwste eerst. */
 export function periodsInEvent(event: AppEvent): Period[] {
   const seen = new Map<string, Period>();
   for (const entry of event.entries) {
-    const date = new Date(entry.createdAt);
-    const year = date.getFullYear();
-    const quarter = Math.floor(date.getMonth() / 3) + 1;
-    const key = `${year}-${quarter}`;
+    const year = new Date(entry.createdAt).getFullYear();
+    const tertaal = tertaalOf(entry.createdAt);
+    const key = `${year}-${tertaal}`;
     if (!seen.has(key)) {
       seen.set(key, {
-        label: `${year} Q${quarter}`,
-        from: startOfQuarter(year, quarter),
-        to: endOfQuarter(year, quarter),
-        quarter,
+        label: tertaalLabel(year, tertaal),
+        from: startOfTertaal(year, tertaal),
+        to: endOfTertaal(year, tertaal),
+        tertaal,
       });
     }
   }
   return [...seen.values()].sort((a, b) => b.from - a.from);
 }
 
-/** De hele lijst als één periode, voor een evenement van één avond. */
+/**
+ * De hele lijst als één periode. Als "Periode" geldt het tertaal waarin het
+ * meest is geturfd: een lijst die een paar dagen eerder begon hoort daar bij.
+ */
 export function wholeEventPeriod(event: AppEvent): Period {
   const times = event.entries.map((entry) => entry.createdAt);
   const from = times.length > 0 ? Math.min(...times) : event.createdAt;
   const to = times.length > 0 ? Math.max(...times) : Date.now();
+  const counts = [0, 0, 0];
+  for (const time of times) counts[tertaalOf(time) - 1]++;
   return {
     label: 'Hele lijst',
     from,
     to,
-    quarter: Math.floor(new Date(from).getMonth() / 3) + 1,
+    tertaal: times.length > 0 ? counts.indexOf(Math.max(...counts)) + 1 : tertaalOf(from),
   };
+}
+
+/**
+ * Waar de penningmeester uit kiest. Valt alles in één tertaal, dan valt er niets
+ * te kiezen. Anders eerst de hele lijst, en daaronder elk tertaal apart.
+ */
+export function exportChoices(event: AppEvent): Period[] {
+  const periods = periodsInEvent(event);
+  if (periods.length === 0) return [wholeEventPeriod(event)];
+  return periods.length === 1 ? periods : [wholeEventPeriod(event), ...periods];
 }
 
 export function buildTreasurerCsv(event: AppEvent, period: Period): string {
@@ -68,7 +84,7 @@ export function buildTreasurerCsv(event: AppEvent, period: Period): string {
 
   const itemById = new Map(event.menu.map((item) => [item.id, item]));
   // Alleen wie op factuur gaat. Gasten die dezelfde avond afrekenen horen niet
-  // op een kwartaalfactuur thuis.
+  // op de factuur van de penningmeester thuis.
   const invoiced = activePeople(event).filter((person) => !paysTonight(event, person));
   // Op een lopende rekening staat een gast onder zijn lid, en zijn streepjes gaan
   // op de factuur van dat lid: één regel per lid. Een gast zonder lid dat op de
@@ -78,7 +94,7 @@ export function buildTreasurerCsv(event: AppEvent, period: Period): string {
   rows.push(csvRow(['Lijst', event.name]));
   rows.push(csvRow(['Van', formatDate(period.from)]));
   rows.push(csvRow(['Tot', formatDate(period.to)]));
-  rows.push(csvRow(['Periode', period.quarter]));
+  rows.push(csvRow(['Periode', period.tertaal]));
   rows.push(csvRow(['Geëxporteerd', formatDateTime(Date.now())]));
   rows.push('');
 
@@ -128,7 +144,7 @@ export function buildTreasurerCsv(event: AppEvent, period: Period): string {
       const item = itemById.get(entry.itemId);
       const ledger = item?.ledger ?? 'overig';
       // De prijs van het moment van turven, net als overal elders: een latere
-      // prijswijziging mag een afgerekend kwartaal niet verschuiven.
+      // prijswijziging mag een afgerekend tertaal niet verschuiven.
       const cents = entry.delta * (entry.priceCents ?? item?.priceCents ?? 0);
       personCents += cents;
 

@@ -30,7 +30,7 @@ import { Text } from '@/components/text';
 import { whenAlertClosed } from '@/components/modals';
 import { PinModal } from '@/components/pin-modal';
 import { correctionBlock, correctionsUnlocked, unlockCorrections } from '@/lib/pin';
-import { useHomeList, useStore } from '@/lib/store';
+import { useCodeList, useStore } from '@/lib/store';
 import { useAnchor } from '@/lib/tour';
 import { radius, space, useTheme } from '@/theme';
 
@@ -138,7 +138,7 @@ export function DropdownMenu({
 }) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
-  const home = useHomeList();
+  const home = useCodeList();
   const setCorrectionPin = useStore((state) => state.setCorrectionPin);
   // Wat er na de code geopend moet worden, en of de code nog gekozen moet worden.
   const [asking, setAsking] = useState<{ mode: 'verify' | 'set'; open: () => void } | null>(null);
@@ -147,8 +147,9 @@ export function DropdownMenu({
    * Het slot op het item Beheer.
    *
    * Het gebruikt de code die er al is: de correctiecode van de lijst waar de
-   * app mee opent, zoals de weergave onder Dit toestel. Er komt
-   * geen tweede code bij. Na een goede code staat het twee minuten open (het
+   * app mee opent (of, kwam die van een ander toestel, van de nieuwste rekening
+   * die dit toestel zelf beheert; zie `useCodeList`), zoals de weergave onder
+   * Dit toestel. Er komt geen tweede code bij. Na een goede code staat het twee minuten open (het
    * venster van pin.ts): wie de Beheer-pagina verlaat en binnen twee minuten
    * terugkomt, krijgt de code niet opnieuw te zien.
    *

@@ -20,7 +20,7 @@ import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import { lockCorrections } from './pin';
-import { useHomeList } from './store';
+import { useCodeList } from './store';
 
 export const IDLE_SECONDS = 300;
 
@@ -33,7 +33,7 @@ export function noteTouch(): void {
 /** Zet de tijd-uit aan zolang het scherm dat dit aanroept bestaat. */
 export function useBeheerIdle(): void {
   const router = useRouter();
-  const home = useHomeList();
+  const home = useCodeList();
   const homeId = useRef<string | null>(null);
   homeId.current = home?.id ?? null;
 
