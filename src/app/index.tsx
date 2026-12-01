@@ -9,6 +9,7 @@ import { useNewList } from '@/components/new-list';
 import { DropdownMenu, MenuButton, useDropdown, useGlobalItems } from '@/components/menu';
 import { Button, Screen } from '@/components/ui';
 import { UpdateBar } from '@/components/update-bar';
+import { useBackupActions } from '@/components/use-backup';
 import { useHomeList, useStore } from '@/lib/store';
 import { isSyncConfigured } from '@/lib/supabase';
 import { useStartTour, useTour } from '@/lib/tour';
@@ -81,6 +82,7 @@ function NoListScreen() {
   const newList = useNewList();
   const menu = useDropdown();
   const items = useGlobalItems();
+  const backup = useBackupActions();
   // Alleen voor deze keer: wie "Zonder groep beginnen" kiest, krijgt de vraag
   // bij een volgende start weer, zolang er nog niets is.
   const [skipped, setSkipped] = useState(false);
@@ -134,6 +136,13 @@ function NoListScreen() {
             onPress={() => router.push('/groep/meedoen')}
           />
         ) : null}
+        {/* Een nieuwe iPad die de oude vervangt, begint hier. */}
+        <Button
+          title={backup.busy ? 'Bezig…' : 'Bewaarbestand terugzetten'}
+          variant="secondary"
+          disabled={backup.busy}
+          onPress={() => void backup.restoreFromFile()}
+        />
         {eventCount > 0 ? (
           <Button
             title={eventCount === 1 ? 'Naar je evenement' : `Naar je ${eventCount} lijsten`}

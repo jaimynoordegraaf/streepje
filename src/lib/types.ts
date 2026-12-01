@@ -246,6 +246,12 @@ export type ShareInfo = {
   role: 'admin' | 'member';
   /** Last moment this device successfully reached the server. */
   lastSyncedAt: number | null;
+  /**
+   * Teruggezet uit een bewaarbestand: deze telefoon doet op de server nog niet
+   * mee aan de lijst. Bij de eerstvolgende verbinding neemt hij eerst deel met
+   * de code, en daarna gaat alles zoals altijd. Zie backup.ts en use-sync.ts.
+   */
+  rejoin?: boolean;
 };
 
 export type AppEvent = {

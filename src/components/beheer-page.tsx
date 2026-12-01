@@ -30,13 +30,14 @@ import { Alert, Pressable, ScrollView, View } from 'react-native';
 import { PeriodModal } from '@/components/modals';
 import { Text } from '@/components/text';
 import { Card, EmptyState, Screen, SectionTitle, useBottomInset } from '@/components/ui';
+import { useBackupActions } from '@/components/use-backup';
 import { useListActions } from '@/components/use-list-actions';
 import { useBeheerIdle } from '@/lib/beheer';
 import { describeError } from '@/lib/errors';
 import { exportChoices, exportLogXlsx, exportTreasurerCsv } from '@/lib/export';
 import { listPlace, placeLabel } from '@/lib/group-lists';
 import { isAdminDevice, unlockSecondsLeft } from '@/lib/pin';
-import { shareLine } from '@/lib/share-status';
+import { shareLine, timeAgo } from '@/lib/share-status';
 import { useCodeList, useEvent, useHomeList, useStore } from '@/lib/store';
 import { isSyncConfigured } from '@/lib/supabase';
 import { useStartTour } from '@/lib/tour';
@@ -141,6 +142,11 @@ export function BeheerPage({ id }: { id?: string }) {
   const bottomInset = useBottomInset();
   const [busy, setBusy] = useState(false);
   const [choosingPeriod, setChoosingPeriod] = useState(false);
+  const backup = useBackupActions();
+  const lastBackupAt = useStore((state) => state.lastBackupAt);
+  const hasTurfs = useStore((state) =>
+    state.events.some((candidate) => !candidate.demo && candidate.entries.length > 0)
+  );
   // De seconden die de code nog openstaat, voor de regel in de stand van zaken.
   const [secondsLeft, setSecondsLeft] = useState(() =>
     codeList ? unlockSecondsLeft(codeList.id) : 0
@@ -318,6 +324,36 @@ export function BeheerPage({ id }: { id?: string }) {
       ],
     });
   }
+
+  // Het bewaarbestand (lib/backup.ts). Een puntje als er turven op dit toestel
+  // staan en er al dertig dagen (of nog nooit) een is gemaakt: op de bar-iPad is
+  // dit, naast de server, de enige kopie.
+  const backupDue =
+    hasTurfs && (lastBackupAt === null || Date.now() - lastBackupAt > 30 * 24 * 60 * 60 * 1000);
+  groups.push({
+    title: 'Bewaarbestand',
+    subtitle: 'Een kopie van alle lijsten op dit toestel, voor als het kwijtraakt',
+    rows: [
+      {
+        key: 'backup-make',
+        label: 'Bewaarbestand maken',
+        hint: backup.busy
+          ? 'Bezig…'
+          : lastBackupAt === null
+            ? 'Nog nooit gemaakt'
+            : `Laatst gemaakt ${timeAgo(lastBackupAt, Date.now())}`,
+        alert: backupDue,
+        onPress: () => void backup.makeBackup(),
+      },
+      {
+        key: 'backup-restore',
+        label: 'Bewaarbestand terugzetten',
+        hint: 'Lijsten terughalen, bijvoorbeeld op een nieuwe iPad',
+        onPress: () => void backup.restoreFromFile(),
+      },
+    ],
+    note: 'Bewaar het bestand buiten dit toestel: in de mail, op de Drive van de vereniging of in Bestanden. Beheercodes gaan niet mee.',
+  });
 
   const device: Row[] = [
     {

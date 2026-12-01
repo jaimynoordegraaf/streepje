@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
+import type { RestoreResult } from './backup';
 import { guessLedger } from './ledger';
 import { nameKey } from './names';
 import { isAdminDevice } from './pin';
@@ -426,7 +427,264 @@ type StoreState = {
    */
   dropEntries: (eventId: string, entryIds: string[]) => void;
   noteSynced: (eventId: string) => void;
+  /** De lijst doet op de server weer mee; zie `ShareInfo.rejoin`. */
+  clearRejoin: (eventId: string) => void;
+
+  /** Wanneer op dit toestel voor het laatst een bewaarbestand is gemaakt. */
+  lastBackupAt: number | null;
+  setLastBackupAt: (at: number) => void;
+  /** De stand na terugzetten van een bewaarbestand (zie backup.ts) overnemen. */
+  applyRestore: (state: RestoreResult['state']) => void;
 };
+
+/** De versie van de opslag. Omhoog bij elke stap in migrateStoredState. */
+export const STORE_VERSION = 17;
+
+/**
+ * Version 1 stored a running count per person per item. Version 2 stores
+ * the order log instead. Each old count becomes a single entry carrying
+ * that count as its delta, so every total comes out identical.
+ *
+ * Los van de opslag zelf, zodat een bewaarbestand van een oudere versie
+ * (backup.ts) dezelfde stappen krijgt als de app bij het opstarten.
+ */
+export function migrateStoredState(persisted: unknown, fromVersion: number): unknown {
+  const state = persisted as any;
+  if (fromVersion < 2) {
+    state.deviceId = state.deviceId ?? newId();
+    state.events = (state.events ?? []).map((event: any) => {
+      const entries: OrderEntry[] = [];
+      const tally = event.tally ?? {};
+      for (const personId of Object.keys(tally)) {
+        for (const itemId of Object.keys(tally[personId] ?? {})) {
+          const count = tally[personId][itemId];
+          if (count > 0) {
+            entries.push({
+              id: newId(),
+              personId,
+              itemId,
+              delta: count,
+              deviceId: state.deviceId,
+              deviceName: null,
+              // Filled from the menu by the version 8 step below.
+              priceCents: null,
+              createdAt: event.createdAt ?? Date.now(),
+            });
+          }
+        }
+      }
+      const { tally: _dropped, ...rest } = event;
+      return { ...rest, entries, unsyncedEntryIds: [], share: null };
+    });
+  }
+  if (fromVersion < 3) {
+    // The app shipped in English first. Rename only the exact names from
+    // the original starter menu, so anything the user typed themselves is
+    // left alone.
+    const dutch: Record<string, string> = {
+      Beer: 'Bier',
+      Wine: 'Wijn',
+      'Soft drink': 'Frisdrank',
+      'Coffee / tea': 'Koffie / thee',
+      Burger: 'Hamburger',
+      Fries: 'Friet',
+    };
+    const rename = (items: MenuItem[] = []) =>
+      items.map((item) => (dutch[item.name] ? { ...item, name: dutch[item.name] } : item));
+
+    state.defaultMenu = rename(state.defaultMenu);
+    state.events = (state.events ?? []).map((event: AppEvent) => ({
+      ...event,
+      menu: rename(event.menu),
+    }));
+  }
+
+  if (fromVersion < 4) {
+    // Events created before the correction PIN existed simply have none;
+    // the host is asked to choose one the first time they correct.
+    state.events = (state.events ?? []).map((event: AppEvent) => ({
+      ...event,
+      correctionPin: event.correctionPin ?? null,
+    }));
+  }
+
+  if (fromVersion < 5) {
+    // Entries written before phones had names simply have none.
+    state.events = (state.events ?? []).map((event: AppEvent) => ({
+      ...event,
+      entries: (event.entries ?? []).map((entry: OrderEntry) => ({
+        ...entry,
+        deviceName: entry.deviceName ?? null,
+      })),
+    }));
+  }
+
+  if (fromVersion < 6) {
+    // "paid" was a flag; it becomes the amount that was owed at the time,
+    // which is what that flag actually meant.
+    state.events = (state.events ?? []).map((event: any) => {
+      const price = new Map<string, number>(
+        (event.menu ?? []).map((item: MenuItem) => [item.id, item.priceCents])
+      );
+      const owed = (personId: string) =>
+        (event.entries ?? [])
+          .filter((entry: OrderEntry) => entry.personId === personId)
+          .reduce(
+            (sum: number, entry: OrderEntry) =>
+              sum + entry.delta * (price.get(entry.itemId) ?? 0),
+            0
+          );
+
+      return {
+        ...event,
+        people: (event.people ?? []).map((person: any) => {
+          const { paid, ...rest } = person;
+          return {
+            ...rest,
+            paidCents: person.paidCents ?? (paid ? Math.max(0, owed(person.id)) : 0),
+          };
+        }),
+      };
+    });
+  }
+
+  if (fromVersion < 7) {
+    state.events = (state.events ?? []).map((event: AppEvent) => ({
+      ...event,
+      people: (event.people ?? []).map((person: Person) => ({
+        ...person,
+        removedAt: person.removedAt ?? null,
+        removedBy: person.removedBy ?? null,
+      })),
+    }));
+  }
+
+  if (fromVersion < 8) {
+    // Turfs start carrying their own price. Existing ones take the menu
+    // price as it stands, which is the price they were already counted
+    // at, so no total moves -- they simply stop following the menu. The
+    // database backfills its copy the same way.
+    state.events = (state.events ?? []).map((event: AppEvent) => {
+      const price = new Map(
+        (event.menu ?? []).map((item: MenuItem) => [item.id, item.priceCents])
+      );
+      return {
+        ...event,
+        entries: (event.entries ?? []).map((entry: OrderEntry) => ({
+          ...entry,
+          priceCents: entry.priceCents ?? price.get(entry.itemId) ?? null,
+        })),
+      };
+    });
+  }
+
+  if (fromVersion < 9) {
+    // "Host" and "guest" became "admin" and "member" once a list could
+    // have more than one phone allowed to correct it. The host of an
+    // existing list is its first admin on the server too, and the next
+    // sync confirms or corrects this either way.
+    state.events = (state.events ?? []).map((event: any) =>
+      event.share
+        ? {
+            ...event,
+            share: {
+              ...event.share,
+              role:
+                event.share.role === 'host' || event.share.role === 'admin'
+                  ? 'admin'
+                  : 'member',
+            },
+          }
+        : event
+    );
+  }
+
+  if (fromVersion < 10) {
+    // Lists gain a kind and people learn how they pay. Everything that
+    // already existed was an evening where people settled up at the end,
+    // so that is what it stays.
+    state.events = (state.events ?? []).map((event: any) => ({
+      ...event,
+      kind: event.kind ?? 'event',
+      people: (event.people ?? []).map((person: any) => ({
+        ...person,
+        memberId: person.memberId ?? null,
+        billing: person.billing ?? 'tonight',
+        guestOf: person.guestOf ?? null,
+      })),
+    }));
+  }
+
+  if (fromVersion < 11) {
+    // Menu-items krijgen een kolom van de penningmeester. Voor wat er al
+    // stond is de naam de enige aanwijzing; de beheerder ziet de gok bij
+    // elk item staan en zet hem recht waar nodig.
+    const label = (items: MenuItem[] = []) =>
+      items.map((item) => ({ ...item, ledger: item.ledger ?? guessLedger(item.name) }));
+
+    state.defaultMenu = label(state.defaultMenu);
+    state.events = (state.events ?? []).map((event: AppEvent) => ({
+      ...event,
+      menu: label(event.menu),
+    }));
+  }
+
+  if (fromVersion < 12) {
+    // De rondleiding komt erbij, en die is bedoeld voor wie de app nieuw
+    // heeft. Dat er iets te migreren viel betekent dat deze telefoon de
+    // app al gebruikte, dus die krijgt hem niet alsnog voor zijn kiezen;
+    // onder Instellingen staat hij klaar voor wie hem wel wil zien.
+    state.tourSeen = true;
+  }
+
+  if (fromVersion < 13) {
+    // Vaste namen kunnen bij een speltak gaan horen, zodat je bij een
+    // nieuwe avond per speltak kunt kiezen wie er bij komt. Wie er al
+    // stond hoort nog bij geen enkele: die blijft gewoon in de lijst
+    // staan en is te vinden onder "Alles" en "Zonder speltak". De
+    // beheerder hangt ze er onder Instellingen zelf aan.
+    state.sections = state.sections ?? [];
+    state.defaultPeople = (state.defaultPeople ?? []).map((person: SavedPerson) => ({
+      ...person,
+      sectionId: person.sectionId ?? null,
+    }));
+  }
+
+  if (fromVersion < 14) {
+    // De app opent voortaan in de lopende rekening in plaats van in het
+    // overzicht, en onthoudt welke het laatst was. Wie er nog nooit een
+    // heeft geopend krijgt geen voorkeur; dan geldt de nieuwste.
+    state.homeTabId = null;
+  }
+
+  if (fromVersion < 15) {
+    // Streepjes in plaats van bedragen is nieuw en staat standaard uit:
+    // een telefoon die de app al gebruikte ziet geen verschil.
+    state.tallyMode = false;
+  }
+
+  if (fromVersion < 16) {
+    // De schakelaar voor streepjes wordt een keuze uit drie. Een telefoon
+    // die streepjes aan had houdt streepjes; elke andere blijft op bedragen.
+    state.display = state.tallyMode ? 'streepjes' : 'bedragen';
+    delete state.tallyMode;
+  }
+
+  if (fromVersion < 17) {
+    // Rekeningen kunnen dicht, en de app opent de nieuwste tenzij er een
+    // gekozen is. Wat vroeger "als laatste geopend" heette is geen keuze.
+    state.homeChosenAt = null;
+    // Open of dicht reist niet meer vanzelf mee. Wat een beheertelefoon
+    // dichtzette en misschien nog niet verstuurde, gaat zo alsnog.
+    state.events = (state.events ?? []).map((event: AppEvent) =>
+      event.closed && event.share?.role === 'admin'
+        ? { ...event, closedPending: true }
+        : event
+    );
+  }
+
+  return state;
+}
 
 export const useStore = create<StoreState>()(
   persist(
@@ -1135,6 +1393,31 @@ export const useStore = create<StoreState>()(
             event.share ? { ...event, share: { ...event.share, lastSyncedAt: Date.now() } } : event
           ),
         }),
+
+      clearRejoin: (eventId) =>
+        set({
+          events: mapEvent(get().events, eventId, (event) =>
+            event.share?.rejoin ? { ...event, share: { ...event.share, rejoin: false } } : event
+          ),
+        }),
+
+      lastBackupAt: null,
+      setLastBackupAt: (at) => set({ lastBackupAt: at }),
+
+      // De groepscode (groupPin) blijft zoals hij is: die gaat nooit mee in een
+      // bewaarbestand, net als de beheercodes van de lijsten.
+      applyRestore: (state) =>
+        set({
+          deviceName: state.deviceName,
+          homeTabId: state.homeTabId,
+          homeChosenAt: state.homeChosenAt,
+          display: state.display,
+          events: state.events,
+          defaultMenu: state.defaultMenu,
+          defaultPeople: state.defaultPeople,
+          sections: state.sections,
+          tourSeen: state.tourSeen,
+        }),
     }),
     {
       name: 'turf-store-v1',
@@ -1160,249 +1443,8 @@ export const useStore = create<StoreState>()(
         ...state,
         events: state.events.filter((event) => !event.demo),
       }),
-      version: 17,
-      /**
-       * Version 1 stored a running count per person per item. Version 2 stores
-       * the order log instead. Each old count becomes a single entry carrying
-       * that count as its delta, so every total comes out identical.
-       */
-      migrate: (persisted, fromVersion) => {
-        const state = persisted as any;
-        if (fromVersion < 2) {
-          state.deviceId = state.deviceId ?? newId();
-          state.events = (state.events ?? []).map((event: any) => {
-            const entries: OrderEntry[] = [];
-            const tally = event.tally ?? {};
-            for (const personId of Object.keys(tally)) {
-              for (const itemId of Object.keys(tally[personId] ?? {})) {
-                const count = tally[personId][itemId];
-                if (count > 0) {
-                  entries.push({
-                    id: newId(),
-                    personId,
-                    itemId,
-                    delta: count,
-                    deviceId: state.deviceId,
-                    deviceName: null,
-                    // Filled from the menu by the version 8 step below.
-                    priceCents: null,
-                    createdAt: event.createdAt ?? Date.now(),
-                  });
-                }
-              }
-            }
-            const { tally: _dropped, ...rest } = event;
-            return { ...rest, entries, unsyncedEntryIds: [], share: null };
-          });
-        }
-        if (fromVersion < 3) {
-          // The app shipped in English first. Rename only the exact names from
-          // the original starter menu, so anything the user typed themselves is
-          // left alone.
-          const dutch: Record<string, string> = {
-            Beer: 'Bier',
-            Wine: 'Wijn',
-            'Soft drink': 'Frisdrank',
-            'Coffee / tea': 'Koffie / thee',
-            Burger: 'Hamburger',
-            Fries: 'Friet',
-          };
-          const rename = (items: MenuItem[] = []) =>
-            items.map((item) => (dutch[item.name] ? { ...item, name: dutch[item.name] } : item));
-
-          state.defaultMenu = rename(state.defaultMenu);
-          state.events = (state.events ?? []).map((event: AppEvent) => ({
-            ...event,
-            menu: rename(event.menu),
-          }));
-        }
-
-        if (fromVersion < 4) {
-          // Events created before the correction PIN existed simply have none;
-          // the host is asked to choose one the first time they correct.
-          state.events = (state.events ?? []).map((event: AppEvent) => ({
-            ...event,
-            correctionPin: event.correctionPin ?? null,
-          }));
-        }
-
-        if (fromVersion < 5) {
-          // Entries written before phones had names simply have none.
-          state.events = (state.events ?? []).map((event: AppEvent) => ({
-            ...event,
-            entries: (event.entries ?? []).map((entry: OrderEntry) => ({
-              ...entry,
-              deviceName: entry.deviceName ?? null,
-            })),
-          }));
-        }
-
-        if (fromVersion < 6) {
-          // "paid" was a flag; it becomes the amount that was owed at the time,
-          // which is what that flag actually meant.
-          state.events = (state.events ?? []).map((event: any) => {
-            const price = new Map<string, number>(
-              (event.menu ?? []).map((item: MenuItem) => [item.id, item.priceCents])
-            );
-            const owed = (personId: string) =>
-              (event.entries ?? [])
-                .filter((entry: OrderEntry) => entry.personId === personId)
-                .reduce(
-                  (sum: number, entry: OrderEntry) =>
-                    sum + entry.delta * (price.get(entry.itemId) ?? 0),
-                  0
-                );
-
-            return {
-              ...event,
-              people: (event.people ?? []).map((person: any) => {
-                const { paid, ...rest } = person;
-                return {
-                  ...rest,
-                  paidCents: person.paidCents ?? (paid ? Math.max(0, owed(person.id)) : 0),
-                };
-              }),
-            };
-          });
-        }
-
-        if (fromVersion < 7) {
-          state.events = (state.events ?? []).map((event: AppEvent) => ({
-            ...event,
-            people: (event.people ?? []).map((person: Person) => ({
-              ...person,
-              removedAt: person.removedAt ?? null,
-              removedBy: person.removedBy ?? null,
-            })),
-          }));
-        }
-
-        if (fromVersion < 8) {
-          // Turfs start carrying their own price. Existing ones take the menu
-          // price as it stands, which is the price they were already counted
-          // at, so no total moves -- they simply stop following the menu. The
-          // database backfills its copy the same way.
-          state.events = (state.events ?? []).map((event: AppEvent) => {
-            const price = new Map(
-              (event.menu ?? []).map((item: MenuItem) => [item.id, item.priceCents])
-            );
-            return {
-              ...event,
-              entries: (event.entries ?? []).map((entry: OrderEntry) => ({
-                ...entry,
-                priceCents: entry.priceCents ?? price.get(entry.itemId) ?? null,
-              })),
-            };
-          });
-        }
-
-        if (fromVersion < 9) {
-          // "Host" and "guest" became "admin" and "member" once a list could
-          // have more than one phone allowed to correct it. The host of an
-          // existing list is its first admin on the server too, and the next
-          // sync confirms or corrects this either way.
-          state.events = (state.events ?? []).map((event: any) =>
-            event.share
-              ? {
-                  ...event,
-                  share: {
-                    ...event.share,
-                    role:
-                      event.share.role === 'host' || event.share.role === 'admin'
-                        ? 'admin'
-                        : 'member',
-                  },
-                }
-              : event
-          );
-        }
-
-        if (fromVersion < 10) {
-          // Lists gain a kind and people learn how they pay. Everything that
-          // already existed was an evening where people settled up at the end,
-          // so that is what it stays.
-          state.events = (state.events ?? []).map((event: any) => ({
-            ...event,
-            kind: event.kind ?? 'event',
-            people: (event.people ?? []).map((person: any) => ({
-              ...person,
-              memberId: person.memberId ?? null,
-              billing: person.billing ?? 'tonight',
-              guestOf: person.guestOf ?? null,
-            })),
-          }));
-        }
-
-        if (fromVersion < 11) {
-          // Menu-items krijgen een kolom van de penningmeester. Voor wat er al
-          // stond is de naam de enige aanwijzing; de beheerder ziet de gok bij
-          // elk item staan en zet hem recht waar nodig.
-          const label = (items: MenuItem[] = []) =>
-            items.map((item) => ({ ...item, ledger: item.ledger ?? guessLedger(item.name) }));
-
-          state.defaultMenu = label(state.defaultMenu);
-          state.events = (state.events ?? []).map((event: AppEvent) => ({
-            ...event,
-            menu: label(event.menu),
-          }));
-        }
-
-        if (fromVersion < 12) {
-          // De rondleiding komt erbij, en die is bedoeld voor wie de app nieuw
-          // heeft. Dat er iets te migreren viel betekent dat deze telefoon de
-          // app al gebruikte, dus die krijgt hem niet alsnog voor zijn kiezen;
-          // onder Instellingen staat hij klaar voor wie hem wel wil zien.
-          state.tourSeen = true;
-        }
-
-        if (fromVersion < 13) {
-          // Vaste namen kunnen bij een speltak gaan horen, zodat je bij een
-          // nieuwe avond per speltak kunt kiezen wie er bij komt. Wie er al
-          // stond hoort nog bij geen enkele: die blijft gewoon in de lijst
-          // staan en is te vinden onder "Alles" en "Zonder speltak". De
-          // beheerder hangt ze er onder Instellingen zelf aan.
-          state.sections = state.sections ?? [];
-          state.defaultPeople = (state.defaultPeople ?? []).map((person: SavedPerson) => ({
-            ...person,
-            sectionId: person.sectionId ?? null,
-          }));
-        }
-
-        if (fromVersion < 14) {
-          // De app opent voortaan in de lopende rekening in plaats van in het
-          // overzicht, en onthoudt welke het laatst was. Wie er nog nooit een
-          // heeft geopend krijgt geen voorkeur; dan geldt de nieuwste.
-          state.homeTabId = null;
-        }
-
-        if (fromVersion < 15) {
-          // Streepjes in plaats van bedragen is nieuw en staat standaard uit:
-          // een telefoon die de app al gebruikte ziet geen verschil.
-          state.tallyMode = false;
-        }
-
-        if (fromVersion < 16) {
-          // De schakelaar voor streepjes wordt een keuze uit drie. Een telefoon
-          // die streepjes aan had houdt streepjes; elke andere blijft op bedragen.
-          state.display = state.tallyMode ? 'streepjes' : 'bedragen';
-          delete state.tallyMode;
-        }
-
-        if (fromVersion < 17) {
-          // Rekeningen kunnen dicht, en de app opent de nieuwste tenzij er een
-          // gekozen is. Wat vroeger "als laatste geopend" heette is geen keuze.
-          state.homeChosenAt = null;
-          // Open of dicht reist niet meer vanzelf mee. Wat een beheertelefoon
-          // dichtzette en misschien nog niet verstuurde, gaat zo alsnog.
-          state.events = (state.events ?? []).map((event: AppEvent) =>
-            event.closed && event.share?.role === 'admin'
-              ? { ...event, closedPending: true }
-              : event
-          );
-        }
-
-        return state;
-      },
+      version: STORE_VERSION,
+      migrate: (persisted, fromVersion) => migrateStoredState(persisted, fromVersion) as StoreState,
     }
   )
 );

@@ -17,12 +17,25 @@ import {
   fetchAdmins,
   fetchMembers,
   fetchSession,
+  joinSession,
   pushDetails,
   pushEntries,
   SessionGoneError,
+  setMemberName,
   subscribeToSession,
 } from './sync';
 import type { AppEvent, SessionMember } from './types';
+
+/**
+ * De lijst bestaat niet meer op de server: verwijderd, of (bij opnieuw
+ * deelnemen na terugzetten) geen lijst meer met die code. Opnieuw proberen heeft
+ * dan geen zin.
+ */
+function isGone(error: unknown): boolean {
+  if (error instanceof SessionGoneError) return true;
+  const message = (error as { message?: unknown } | null)?.message;
+  return typeof message === 'string' && message.includes('No session with that code');
+}
 
 /**
  * `gone` is not a kind of `offline`. Offline means keep queueing and keep
@@ -39,6 +52,7 @@ export function useEventSync(event: AppEvent | undefined) {
   const dropEntries = useStore((state) => state.dropEntries);
   const noteSynced = useStore((state) => state.noteSynced);
   const setShareRole = useStore((state) => state.setShareRole);
+  const clearRejoin = useStore((state) => state.clearRejoin);
 
   const [status, setStatus] = useState<SyncStatus>('off');
   const [attempt, setAttempt] = useState(0);
@@ -106,6 +120,21 @@ export function useEventSync(event: AppEvent | undefined) {
     const start = async () => {
       setStatus('connecting');
       try {
+        // Teruggezet uit een bewaarbestand: op de server doet dit toestel nog
+        // niet mee aan de lijst. Eerst weer deelnemen met de code. Voor een lijst
+        // in de groep kan een groepslid hem ook zonder lezen, maar zo staat dit
+        // toestel ook bij de telefoons van de lijst en kan een beheerder het
+        // beheerder maken; zo doet fetchIntoDevice het ook. Lukt het niet (geen
+        // internet), dan volgt de volgende poging vanzelf.
+        const share = useStore.getState().events.find((candidate) => candidate.id === eventId)?.share;
+        if (share?.rejoin) {
+          await joinSession(share.joinCode);
+          if (cancelled) return;
+          const deviceName = useStore.getState().deviceName;
+          if (deviceName) await setMemberName(eventId, deviceName).catch(() => {});
+          clearRejoin(eventId);
+        }
+
         const remote = await fetchSession(eventId);
         if (cancelled) return;
 
@@ -138,7 +167,7 @@ export function useEventSync(event: AppEvent | undefined) {
 
         if (!cancelled) setStatus('live');
       } catch (error) {
-        if (!cancelled) setStatus(error instanceof SessionGoneError ? 'gone' : 'offline');
+        if (!cancelled) setStatus(isGone(error) ? 'gone' : 'offline');
       }
     };
 
@@ -156,6 +185,7 @@ export function useEventSync(event: AppEvent | undefined) {
     mergeRemoteEntries,
     noteSynced,
     setShareRole,
+    clearRejoin,
   ]);
 
   // Afsluiten of heropenen dat op dit toestel is gedaan. Lukt het niet, dan na

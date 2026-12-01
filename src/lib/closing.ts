@@ -12,7 +12,7 @@
 
 import { useStore } from './store';
 import { ensureSignedIn, isSyncConfigured } from './supabase';
-import { fetchAdmins, pushClosed, pushEntries } from './sync';
+import { fetchAdmins, joinSession, pushClosed, pushEntries, setMemberName } from './sync';
 
 /** Stuur een wachtende afsluiting of heropening van één lijst. Doet niets als er niets wacht. */
 export async function sendClosed(eventId: string): Promise<void> {
@@ -51,6 +51,15 @@ export async function flushLeftovers(): Promise<void> {
       if (!event.share || event.demo) continue;
       if (!event.closed && !event.closedPending) continue;
       try {
+        // Teruggezet uit een bewaarbestand: eerst weer deelnemen, zoals
+        // use-sync.ts dat doet bij een lijst die openstaat. Een dichte lijst
+        // gaat zelden open, en dan bleven zijn laatste turven hier liggen.
+        if (event.share.rejoin) {
+          await joinSession(event.share.joinCode);
+          const { deviceName } = useStore.getState();
+          if (deviceName) await setMemberName(event.id, deviceName).catch(() => {});
+          useStore.getState().clearRejoin(event.id);
+        }
         const queued = new Set(event.unsyncedEntryIds);
         const rows = event.entries.filter((entry) => queued.has(entry.id));
         if (rows.length > 0) {
