@@ -25,16 +25,37 @@ import { useGroupPinGate } from '@/components/group-pin';
 import { PromptModal, whenAlertClosed } from '@/components/modals';
 import { Text } from '@/components/text';
 import { Button, Card, EmptyState, Screen, SectionTitle, useBottomInset } from '@/components/ui';
+import { formatDateTime } from '@/lib/csv';
 import { describeError } from '@/lib/errors';
-import { groupErrorText, groupJoinUrl, listPlace, listStatusLine } from '@/lib/group-lists';
+import {
+  emptyGroupText,
+  groupAccess,
+  groupErrorText,
+  groupJoinUrl,
+  identityChangeText,
+  identityChangeTitle,
+  listPlace,
+  listStatusLine,
+  notMemberText,
+  notMemberTitle,
+  rejoinErrorText,
+  singleAdminAdvice,
+  type GroupAccess,
+} from '@/lib/group-lists';
 import { isAdminDevice } from '@/lib/pin';
 import { newId, newJoinCode, useStore } from '@/lib/store';
-import { isSyncConfigured } from '@/lib/supabase';
+import {
+  clearIdentityChange,
+  isSyncConfigured,
+  readIdentityChange,
+  type IdentityChange,
+} from '@/lib/supabase';
 import {
   addGroupAdmin,
   createGroup,
   fetchGroupMembers,
   fetchGroupSessions,
+  joinGroup,
   leaveGroup,
   leaveSession,
   myUserId,
@@ -143,6 +164,10 @@ export default function GroupScreen() {
   const [listings, setListings] = useState<GroupSession[] | null>(null);
   const [members, setMembers] = useState<GroupMember[]>([]);
   const [meId, setMeId] = useState<string | null>(null);
+  // Of de server dit toestel nog als lid van de groep kent. Een lege uitkomst is
+  // iets anders dan een mislukte vraag; zie groupAccess.
+  const [access, setAccess] = useState<GroupAccess>('unknown');
+  const [identityChange, setIdentityChange] = useState<IdentityChange | null>(null);
 
   // Vanaf het welkomstscherm: meteen de naam vragen.
   useEffect(() => {
@@ -159,14 +184,25 @@ export default function GroupScreen() {
         fetchGroupMembers(group.id),
         myUserId(),
       ]);
-      setListings(nextListings);
-      setMembers(nextMembers);
+      const next = groupAccess(true, nextMembers, me);
+      setAccess(next);
       setMeId(me);
+      if (next === 'member') {
+        setListings(nextListings);
+        setMembers(nextMembers);
+      } else {
+        // De server liet niets zien omdat dit toestel geen lid is. Dat is geen
+        // "alle lijsten zijn verwijderd": laat de lijsten van dit toestel staan.
+        setListings(null);
+        setMembers([]);
+      }
     } catch {
       // Geen verbinding: het scherm laat zien wat dit toestel zelf weet.
+      setAccess('failed');
     } finally {
       setLoading(false);
     }
+    setIdentityChange(await readIdentityChange());
   }, [group, deviceName]);
 
   useFocusEffect(
@@ -190,6 +226,28 @@ export default function GroupScreen() {
 
   const amAdmin = members.some((member) => member.userId === meId && member.admin);
   const adminCount = members.filter((member) => member.admin).length;
+  const adminAdvice = singleAdminAdvice(amAdmin, adminCount, members.length);
+
+  /**
+   * Opnieuw meedoen met de code die dit toestel al heeft.
+   *
+   * Bewust niet "Groep verlaten" en dan meedoen: verlaten koppelt de lijsten van
+   * dit toestel los van de server (confirmLeaveGroup), en bij opnieuw meedoen
+   * worden ze niet weer gekoppeld. Hier blijft alles zoals het is, en gaan
+   * wachtende turven vanzelf mee zodra het toestel weer lid is.
+   */
+  const rejoin = () =>
+    run('Opnieuw meedoen mislukt', async () => {
+      if (!group) return;
+      try {
+        await joinGroup(group.joinCode);
+      } catch (error) {
+        const message = describeError(error);
+        throw new Error(rejoinErrorText(message) ?? message);
+      }
+      if (deviceName) await setGroupMemberName(group.id, deviceName).catch(() => {});
+      await load();
+    });
 
   const confirmAdmin = (member: GroupMember, make: boolean) => {
     const self = member.userId === meId;
@@ -255,6 +313,7 @@ export default function GroupScreen() {
               setGroup(null);
               setListings(null);
               setMembers([]);
+              setAccess('unknown');
             }),
         },
       ]
@@ -322,6 +381,36 @@ export default function GroupScreen() {
         contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 48 + bottomInset }}>
         {group ? (
           <>
+            {access === 'not-member' ? (
+              <Card style={{ gap: space.md }}>
+                <Text style={{ color: theme.text, fontSize: 16, fontWeight: '700' }}>
+                  {notMemberTitle(group.name)}
+                </Text>
+                <Text style={{ color: theme.textDim, fontSize: 14, lineHeight: 20 }}>{notMemberText}</Text>
+                <Button title={busy ? 'Bezig…' : 'Opnieuw meedoen'} disabled={busy} onPress={rejoin} />
+              </Card>
+            ) : null}
+
+            {identityChange ? (
+              <Card style={{ gap: space.sm }}>
+                <Text style={{ color: theme.text, fontSize: 15, fontWeight: '700' }}>
+                  {identityChangeTitle}
+                </Text>
+                <Text style={{ color: theme.textDim, fontSize: 13, lineHeight: 19 }}>
+                  Op {formatDateTime(identityChange.at)}. {identityChangeText}
+                </Text>
+                <View style={{ alignSelf: 'flex-start' }}>
+                  <SmallButton
+                    title="Begrepen"
+                    onPress={() => {
+                      setIdentityChange(null);
+                      void clearIdentityChange();
+                    }}
+                  />
+                </View>
+              </Card>
+            ) : null}
+
             <Card style={{ gap: space.sm }}>
               <Text style={{ color: theme.text, fontSize: 17, fontWeight: '700' }}>{group.name}</Text>
               <Text style={{ color: theme.textDim, fontSize: 13 }}>
@@ -370,7 +459,7 @@ export default function GroupScreen() {
               <SectionTitle>Wie doet mee</SectionTitle>
               {members.length === 0 ? (
                 <Text style={{ color: theme.textDim, fontSize: 13 }}>
-                  {loading ? 'Ophalen…' : 'Niet op te halen zonder verbinding.'}
+                  {emptyGroupText(access, loading, 'Nog niemand.')}
                 </Text>
               ) : (
                 <Box>
@@ -407,13 +496,16 @@ export default function GroupScreen() {
                 Turven weghalen en betalingen vastleggen gaat per lijst, door de beheertelefoons van
                 die lijst.
               </Text>
+              {adminAdvice ? (
+                <Text style={{ color: theme.text, fontSize: 12, lineHeight: 17 }}>{adminAdvice}</Text>
+              ) : null}
             </View>
 
             <View style={{ gap: space.sm }}>
               <SectionTitle>Lijsten van de groep</SectionTitle>
               {groupHere.length + remoteOnly.length === 0 ? (
                 <Text style={{ color: theme.textDim, fontSize: 13 }}>
-                  {loading ? 'Ophalen…' : 'Nog geen lijsten in de groep.'}
+                  {emptyGroupText(access, loading, 'Nog geen lijsten in de groep.')}
                 </Text>
               ) : (
                 <Box>
