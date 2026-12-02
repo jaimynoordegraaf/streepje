@@ -16,22 +16,32 @@ in Dutch; the code and this file are in English.
 
 ## Running it in development
 
+The app runs in its development build, **"streepje (dev)"** (`APP_VARIANT=development`,
+with its own app id), installed on the iPhone and the Android phone. **Not in Expo
+Go:** Expo Go follows the newest Expo SDK and does not run this app's SDK.
+
+The dev build keeps its own storage, apart from the store app, so the real lists on
+a phone stay untouched. **Testversie leegmaken** (Beheer › Naam en weergave, only in
+the dev build) empties it. To test sharing, use a test group of its own.
+
+The tested way to serve it is over Tailscale, within the tailnet only, with one
+Metro per platform. Android fetches assets such as fonts over plain
+`http://host:port`, even when the bundle came over https, so it needs its own http
+address. The exact commands are in `AGENTS.md`, under "Test on both phones".
+
+On the same network as the PC, `start.ps1` serves on the PC's real LAN address:
+
 ```
+$env:APP_VARIANT = 'development'
 powershell -ExecutionPolicy Bypass -File .\start.ps1
 ```
 
-Then scan the QR code with **Expo Go** on an Android phone. `start.ps1` exists
-because plain `npx expo start` picks the wrong network adapter on a machine with
-VMware or similar installed — it advertises a virtual address the phone cannot
-reach. The script reads the interface that actually holds the default route and
-pins Expo to it.
-
-If the phone still cannot connect — a guest network, or a firewall blocking
-port 8081 — route it through Expo's relay instead:
-
-```
-npx expo start --tunnel
-```
+Then open the address it prints in the dev build. `start.ps1` exists because plain
+`npx expo start` picks the wrong network adapter on a machine with VMware or
+similar installed — it advertises a virtual address the phone cannot reach. The
+script reads the interface that actually holds the default route and pins Expo to
+it. If the phone still cannot connect, for example on a guest network or behind a
+firewall that blocks port 8081, use the Tailscale route above.
 
 ## Sharing across devices
 
