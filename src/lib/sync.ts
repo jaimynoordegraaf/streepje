@@ -907,6 +907,7 @@ export function subscribeToSession(sessionId: string, handlers: Handlers): () =>
     const announce = () => listeners.forEach((listener) => listener.onDetailsChanged?.());
     const announceMembers = () => listeners.forEach((listener) => listener.onMembersChanged?.());
 
+    let joinedBefore = false;
     const channel = db
       .channel(`turf:${sessionId}`)
       .on(
@@ -943,8 +944,14 @@ export function subscribeToSession(sessionId: string, handlers: Handlers): () =>
         { event: '*', schema: 'public', table: 'session_admins', filter },
         announceMembers
       )
-      .subscribe();
-
+      // Na een onderbreking (vliegtuigstand, geen bereik) verbindt het kanaal
+      // vanzelf opnieuw, maar wat er intussen veranderde komt niet alsnog. Bij
+      // elke herverbinding dus opnieuw ophalen, net als na de achtergrond.
+      .subscribe((state) => {
+        if (state !== 'SUBSCRIBED') return;
+        if (joinedBefore) announce();
+        joinedBefore = true;
+      });
     record = { channel, listeners };
     openChannels.set(sessionId, record);
   }

@@ -121,6 +121,7 @@ export function useEventSync(event: AppEvent | undefined) {
           noteSynced(eventId);
         })
         .catch((error) => {
+          console.warn('streepje: ophalen lukte niet', error);
           if (!cancelled) setStatus(isGone(error) ? 'gone' : 'offline');
         });
     };
@@ -161,6 +162,7 @@ export function useEventSync(event: AppEvent | undefined) {
         refreshRef.current = refresh;
         if (!cancelled) setStatus('live');
       } catch (error) {
+        console.warn('streepje: verbinden lukte niet', error);
         if (!cancelled) setStatus(isGone(error) ? 'gone' : 'offline');
       }
     };
@@ -272,7 +274,8 @@ export function useEventSync(event: AppEvent | undefined) {
           refreshRef.current?.();
         }
       })
-      .catch(() => {
+      .catch((error) => {
+        console.warn('streepje: wijzigingen versturen lukte niet', error);
         // Blijft bewaard. Weer 'live' na de volgende poging stuurt hem opnieuw.
         setDetailsPending(true);
         setStatus('offline');
