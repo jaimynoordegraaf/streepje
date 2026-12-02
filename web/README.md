@@ -1,0 +1,76 @@
+# streepje beheer (web)
+
+De beheerpagina van streepje op het web, voor wie de app niet gebruikt maar de cijfers
+wel nodig heeft, zoals de penningmeester. **Fase 1: alleen kijken en exporteren.**
+
+- Inloggen met een e-mailadres en een link, zonder wachtwoord.
+- De groepen waar het adres aan gekoppeld is, met per groep de lijsten.
+- Per lijst: totalen per persoon, het logboek (te filteren) en twee exports:
+  de penningmeester (`.csv`, per tertaal) en het logboek (`.xlsx`).
+- Een streep weghalen of iets wijzigen kan hier niet, en komt hier ook nooit.
+
+Het is een losse kleine site (Vite + React). Hij gebruikt de rekencode uit `../src/lib`
+(totalen, logboek, penningmeester-export, xlsx), zodat een export op het web precies zo
+rekent als op de telefoon. Alleen de omzetting van databaserijen staat er nog een keer
+(`src/rows.ts`, een kopie van wat `src/lib/sync.ts` doet); verandert een kolom, pas dan
+allebei aan.
+
+## Hoe de pagina leest
+
+Alleen via de functies uit `../supabase/024-web-beheer.sql` (`web_groups`, `web_sessions`,
+`web_session`, `web_entries`). De pagina heeft geen rechten op de tabellen zelf, en krijgt
+nooit een groepscode of een lijstcode te zien. Een adres leest pas na de eerste keer
+inloggen, en alleen in de groep(en) waar een groepsbeheerder het aan gekoppeld heeft, in de
+app onder Beheer › Groep › Beheer op het web.
+
+## Draaien
+
+```powershell
+cd web
+npm install
+Copy-Item .env.example .env   # en vul de twee waarden in
+npm run dev                   # lokaal proberen
+npm run build                 # maakt dist/, losse bestanden voor een server
+npm test                      # bewijst de leesweg tegen een lokale Postgres
+```
+
+`.env` bevat alleen de URL en de **publishable** sleutel (`sb_publishable_...`). Die zijn
+bedoeld om in een pagina te staan. Zet hier nooit een `sb_secret_`- of `service_role`-sleutel
+neer: de pagina weigert te starten als ze er toch een vindt.
+
+De waarden zijn dezelfde als `EXPO_PUBLIC_SUPABASE_URL` en
+`EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` van de app.
+
+## Online zetten
+
+`dist/` bestaat uit losse bestanden en heeft geen server nodig. De paden zijn relatief
+(`base: './'`), dus de map kan op elke plek staan, bijvoorbeeld op
+`https://scoutingjwf.nl/streepje/beheer/`. Zet de bestanden van `dist/` daar neer. Bouw eerst
+met de echte waarden in `.env`: ze worden bij het bouwen in de pagina gezet.
+
+## In Supabase instellen (door de beheerder van het project)
+
+1. **Authentication › Sign In / Providers**: inloggen met e-mail aan. Laat anonieme
+   toestellen aan staan, de app heeft ze nodig.
+2. **Authentication › URL Configuration**: het adres van de pagina (bijvoorbeeld
+   `https://scoutingjwf.nl/streepje/beheer/`) toevoegen aan *Redirect URLs*. Zonder dat
+   stuurt de link uit de mail naar het verkeerde adres.
+3. **Eigen mailverzending** (Authentication › SMTP). De ingebouwde mailverzending van
+   Supabase is sterk begrensd en bedoeld om uit te proberen; voor echte inlogmails is een
+   eigen afzender nodig.
+4. **Mailtekst** (Authentication › Email Templates): de sjablonen *Magic Link* en *Confirm
+   signup* zijn Engels. Voor een adres dat nog nooit is ingelogd stuurt Supabase *Confirm
+   signup*, voor een bekend adres *Magic Link*. Pas beide aan in het Nederlands, met dezelfde
+   knop naar `{{ .ConfirmationURL }}`.
+5. Migratie `024-web-beheer.sql` draaien, na 022 en 023.
+
+Elk e-mailadres kan een inloglink aanvragen, en daarmee een account krijgen. Zo'n account
+heeft geen enkel recht tot een groepsbeheerder het adres koppelt, en de pagina verklapt niet
+welke adressen gekoppeld zijn.
+
+## Later
+
+Fase 2 (menu, prijzen en personen aanpassen) en fase 3 (betalingen, afsluiten en
+ledenlijst) staan in de koppeling al klaar als recht 2 en 3 (`group_web_access.level`),
+maar doen nog niets. Ze komen pas nadat een beheertelefoon met een oude stand een
+wijziging van het web niet meer kan overschrijven (rapport database, punt 2).

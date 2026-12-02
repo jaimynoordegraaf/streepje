@@ -1,0 +1,433 @@
+/*
+ * De huisstijl van streepje, voor het web.
+ *
+ * Zelfde kleuren als de app (src/theme.ts): de merkkleuren zijn vlakken met
+ * donkere tekst erop, nooit een bed voor witte tekst. Wat tekst is (links,
+ * bedragen, waarschuwingen) gebruikt de verdiepte tinten, die wel leesbaar zijn.
+ */
+
+:root {
+  --bg: #f5f5f6;
+  --card: #ffffff;
+  --border: #e3e3e6;
+  --text: #161616;
+  --dim: #5c5c60;
+  --accent: #f15a24;
+  --on-accent: #161616;
+  --link: #1f6fa8;
+  --good: #1f6fa8;
+  --danger: #c8410f;
+  --chip: #ededef;
+  --tint: #ffb69f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f0f10;
+    --card: #1c1c1e;
+    --border: #2c2c30;
+    --text: #f2f2f3;
+    --dim: #9a9aa0;
+    --link: #6cc0f7;
+    --good: #6cc0f7;
+    --danger: #ff7a4d;
+    --chip: #262629;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Montserrat, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+h2 {
+  font-size: 22px;
+  margin: 0 0 4px;
+}
+
+h3 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+
+p {
+  margin: 0 0 10px;
+}
+
+.dim {
+  color: var(--dim);
+}
+
+.small {
+  font-size: 12px;
+}
+
+.lead {
+  margin: 0 0 16px;
+}
+
+.gap {
+  height: 12px;
+}
+
+.gapTop {
+  margin-top: 16px;
+}
+
+/* ---- kop ---- */
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.logo {
+  font-weight: 700;
+  font-style: italic;
+  font-size: 20px;
+}
+
+.logo em {
+  color: var(--accent);
+  font-style: italic;
+}
+
+.top .sp {
+  flex: 1;
+}
+
+.email {
+  word-break: break-all;
+}
+
+.page {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 20px 16px 64px;
+}
+
+/* ---- onderdelen ---- */
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 16px;
+}
+
+.login {
+  max-width: 400px;
+  margin: 32px auto;
+}
+
+.login .card {
+  padding: 22px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn.small {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.btn.wide {
+  width: 100%;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--link);
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.btn:focus-visible,
+.link:focus-visible,
+input:focus-visible,
+select:focus-visible,
+.lcard:focus-visible,
+.tabs button:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+}
+
+label.f {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+input[type='text'],
+input[type='email'],
+input[type='search'],
+select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 15px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--chip);
+}
+
+.pill.good {
+  color: var(--good);
+}
+
+.pill.bad {
+  background: transparent;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+}
+
+.pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.alert {
+  color: var(--danger);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.crumbs {
+  font-size: 13px;
+  color: var(--dim);
+  margin: 0 0 12px;
+}
+
+/* ---- groepen en lijsten ---- */
+
+.grp {
+  margin: 0 0 24px;
+}
+
+.lcard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+
+.lcard > span:first-child {
+  flex: 1;
+}
+
+.lcard .t {
+  display: block;
+  font-weight: 700;
+}
+
+.lcard .h {
+  display: block;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.lcard .go {
+  color: var(--dim);
+  font-size: 20px;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin: 16px 0;
+  flex-wrap: wrap;
+}
+
+.tabs button {
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  padding: 10px 14px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--dim);
+}
+
+.tabs button[aria-selected='true'] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.cards {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  margin: 0 0 16px;
+}
+
+.stat .k {
+  font-size: 12px;
+  color: var(--dim);
+  font-weight: 600;
+}
+
+.stat .v {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.tools {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: end;
+  margin: 0 0 12px;
+}
+
+.tools > div {
+  flex: 1;
+  min-width: 160px;
+}
+
+.tablewrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+}
+
+th,
+td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+th {
+  font-size: 12px;
+  color: var(--dim);
+  font-weight: 700;
+  background: var(--chip);
+}
+
+td.num,
+th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+tr:last-child td {
+  border-bottom: 0;
+}
+
+.note {
+  font-size: 12px;
+  color: var(--dim);
+  padding: 12px 4px;
+}
+
+.lock {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  border: 1px dashed var(--border);
+  background: var(--card);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.exp {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+
+@media (max-width: 560px) {
+  .top {
+    padding: 10px 14px;
+  }
+}
