@@ -67,6 +67,9 @@ through the `web_*` functions, never through the tables, and never sees a join c
 Run it after 022 and 023, before the app with "Beheer op het web" reaches the phones.
 Its test is `node supabase/test/web-beheer.mjs`; `cd web && npm test` proves the page reads
 a list correctly through those functions.
+`025-web-stempel.sql` adds `web_session_stamp`: a tiny value that changes when anything in a list
+changes, so the web page can check every half minute whether to reload. Run it after 024.
+Without it the page still works, it just does not refresh by itself.
 
 To check for group admins who left the group before 022 (they kept write access
 to the member list), paste this read-only query:

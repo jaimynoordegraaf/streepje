@@ -73,6 +73,8 @@ await run('023-lijst-afsluiten.sql');
 await db.exec(`grant all on all tables in schema public to authenticated; grant execute on all functions in schema public to authenticated;`);
 await run('024-web-beheer.sql');
 await run('024-web-beheer.sql');
+await run('025-web-stempel.sql');
+await run('025-web-stempel.sql');
 // Nieuwe tabellen krijgen in Supabase ook standaard rechten; het beleid beslist.
 await db.exec(`grant all on public.group_web_access to authenticated;`);
 
@@ -324,6 +326,45 @@ await as(IPAD, `select public.invite_web_access('g', 'nieuw@voorbeeld.nl', 1)`);
   const r = await as(IPHONE, `select * from public.web_groups()`);
   const s = await as(IPHONE, `select public.web_session('zomer')`);
   check('maar de web-functies geven een telefoon niets', r.rows.length === 0 && Boolean(s.error));
+}
+
+// -- de stempel (025)
+console.log('migratie 025');
+check('draait twee keer zonder fout', true);
+{
+  const r = await as(DENNIS, `select public.web_session_stamp('zomer') as s`);
+  const text = JSON.stringify(r.rows[0]?.s ?? {});
+  check(
+    'een gekoppelde webgebruiker krijgt een stempel, zonder code',
+    !r.error && r.rows[0].s.entries === 2500 && !text.includes(GROEPSCODE) && !text.includes(LIJSTCODE),
+    r.error?.message
+  );
+  const again = await as(DENNIS, `select public.web_session_stamp('zomer') as s`);
+  check('dezelfde stempel zolang er niets verandert', JSON.stringify(again.rows[0].s) === text);
+}
+{
+  const stamp = async () => JSON.stringify((await as(DENNIS, `select public.web_session_stamp('zomer') as s`)).rows[0].s);
+  const base = await stamp();
+  // een telefoon die dagen offline was stuurt een streep met een OUDE tijd
+  await db.exec(`insert into public.order_entries (id, session_id, person_id, item_id, delta, device_id, price_cents, created_at) values ('laat1', 'zomer', 'p1', 'i1', 1, 'dev', 150, '2020-01-01 10:00:00+00')`);
+  const afterLate = await stamp();
+  check('een streep met een oude tijd verandert de stempel toch', afterLate !== base);
+  await db.exec(`update public.session_people set paid_cents = 1234 where id = 'p1'`);
+  const afterPay = await stamp();
+  check('een betaling verandert de stempel', afterPay !== afterLate);
+  await db.exec(`update public.session_items set price_cents = 175 where id = 'i1'`);
+  const afterPrice = await stamp();
+  check('een prijswijziging verandert de stempel', afterPrice !== afterPay);
+  await db.exec(`update public.sessions set closed = true where id = 'zomer'`);
+  const afterClose = await stamp();
+  check('afsluiten verandert de stempel', afterClose !== afterPrice);
+  await db.exec(`update public.sessions set closed = false where id = 'zomer'`);
+}
+{
+  const a = await as(DENNIS, `select public.web_session_stamp('elders') as s`);
+  const b = await as(IPHONE, `select public.web_session_stamp('zomer') as s`);
+  const c = await as(VREEMD, `select public.web_session_stamp('zomer') as s`);
+  check('een lijst van een andere groep, een telefoon en een ongekoppeld adres krijgen geen stempel', Boolean(a.error) && Boolean(b.error) && Boolean(c.error));
 }
 
 console.log(`\n${passed} gelukt, ${failed} mislukt`);
