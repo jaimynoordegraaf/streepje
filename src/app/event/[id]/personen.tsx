@@ -10,7 +10,7 @@
 
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Alert, Pressable, ScrollView, View, type ViewStyle } from 'react-native';
 
 import { Text } from '@/components/text';
 
@@ -127,6 +127,23 @@ export default function PeopleScreen() {
     );
   };
 
+  // Een rij is de naam met de knoppen ernaast, zolang dat past. Past het niet,
+  // dan gaan de knoppen samen naar een tweede regel onder de naam. Eerst kreeg
+  // de naam `flex: 1` en de knoppen de rest; op een lopende rekening (drie
+  // knoppen) bleef er op een Galaxy S20 FE dan niets over voor de naam.
+  const rowStyle: ViewStyle = {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: space.md,
+    rowGap: space.sm,
+  };
+  // Minstens zoveel ruimte voor de naam, anders springen de knoppen eronder.
+  const nameStyle: ViewStyle = { flexGrow: 1, flexShrink: 1, flexBasis: 140 };
+  // De knoppen blijven bij elkaar. Met een grote tekstinstelling passen ze
+  // soms zelfs op een eigen regel niet; dan lopen ze binnen het groepje door.
+  const actionsStyle: ViewStyle = { ...rowStyle, flexShrink: 1 };
+
   return (
     <Screen>
       <Stack.Screen options={{ title }} />
@@ -143,8 +160,8 @@ export default function PeopleScreen() {
           ) : (
             activePeople(event).map((person) => (
               <Card key={person.id} style={{ paddingVertical: space.md }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-                  <View style={{ flex: 1 }}>
+                <View style={rowStyle}>
+                  <View style={nameStyle}>
                     <Text style={{ color: theme.text, fontSize: 16, fontWeight: '600' }}>
                       {person.name}
                     </Text>
@@ -165,23 +182,25 @@ export default function PeopleScreen() {
                       </Pressable>
                     ) : null}
                   </View>
-                  <Pressable onPress={() => setRenamingPerson(person)} hitSlop={8}>
-                    <Text style={{ color: theme.link, fontWeight: '600' }}>Hernoemen</Text>
-                  </Pressable>
-                  {/* Op een evenement alleen voor gasten: bij een lid staat de
-                      naam al vast in de ledenlijst of de lopende rekening, en
-                      die hoort bij de penningmeester thuis onder zijn eigen naam. */}
-                  {event.kind === 'tab' || !isEventMember(person) ? (
-                    <Pressable onPress={() => setNotingPerson(person)} hitSlop={8}>
-                      <Text style={{ color: theme.link, fontWeight: '600' }}>Toevoeging</Text>
+                  <View style={actionsStyle}>
+                    <Pressable onPress={() => setRenamingPerson(person)} hitSlop={8}>
+                      <Text style={{ color: theme.link, fontWeight: '600' }}>Hernoemen</Text>
                     </Pressable>
-                  ) : null}
-                  {/* Removing someone changes the takings, so not on a closed event. */}
-                  {event.closed ? null : (
-                    <Pressable onPress={() => confirmRemovePerson(person)} hitSlop={8}>
-                      <Text style={{ color: theme.danger, fontWeight: '600' }}>Verwijderen</Text>
-                    </Pressable>
-                  )}
+                    {/* Op een evenement alleen voor gasten: bij een lid staat de
+                        naam al vast in de ledenlijst of de lopende rekening, en
+                        die hoort bij de penningmeester thuis onder zijn eigen naam. */}
+                    {event.kind === 'tab' || !isEventMember(person) ? (
+                      <Pressable onPress={() => setNotingPerson(person)} hitSlop={8}>
+                        <Text style={{ color: theme.link, fontWeight: '600' }}>Toevoeging</Text>
+                      </Pressable>
+                    ) : null}
+                    {/* Removing someone changes the takings, so not on a closed event. */}
+                    {event.closed ? null : (
+                      <Pressable onPress={() => confirmRemovePerson(person)} hitSlop={8}>
+                        <Text style={{ color: theme.danger, fontWeight: '600' }}>Verwijderen</Text>
+                      </Pressable>
+                    )}
+                  </View>
                 </View>
               </Card>
             ))
@@ -193,8 +212,8 @@ export default function PeopleScreen() {
               </Text>
               {removedPeople(event).map((person) => (
                 <Card key={person.id} style={{ paddingVertical: space.md }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-                    <View style={{ flex: 1 }}>
+                  <View style={rowStyle}>
+                    <View style={nameStyle}>
                       <Text style={{ color: theme.textDim, fontSize: 16, fontWeight: '600' }}>
                         {person.name}
                       </Text>
@@ -204,9 +223,11 @@ export default function PeopleScreen() {
                       </Text>
                     </View>
                     {isAdminDevice(event) && !event.closed ? (
-                      <Pressable onPress={() => restorePerson(id, person.id)} hitSlop={8}>
-                        <Text style={{ color: theme.link, fontWeight: '600' }}>Terugzetten</Text>
-                      </Pressable>
+                      <View style={actionsStyle}>
+                        <Pressable onPress={() => restorePerson(id, person.id)} hitSlop={8}>
+                          <Text style={{ color: theme.link, fontWeight: '600' }}>Terugzetten</Text>
+                        </Pressable>
+                      </View>
                     ) : null}
                   </View>
                 </Card>
