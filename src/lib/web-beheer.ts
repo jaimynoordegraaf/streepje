@@ -10,8 +10,11 @@
 /**
  * Waar de beheerpagina staat. Alleen om te tonen en te delen; er hangt niets
  * van af. Pas dit aan als de pagina ergens anders komt te staan.
+ *
+ * Bewust niet onder /streepje/: dat is een WordPress-pagina, en een echte map met
+ * die naam op de server zou hem verdringen.
  */
-export const WEB_BEHEER_URL = 'https://scoutingjwf.nl/streepje/beheer/';
+export const WEB_BEHEER_URL = 'https://scoutingjwf.nl/streepje-beheer/';
 
 /** Een voorzichtige controle vooraf; de database controleert het nog eens. */
 export function looksLikeEmail(text: string): boolean {

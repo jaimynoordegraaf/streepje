@@ -45,7 +45,7 @@ De waarden zijn dezelfde als `EXPO_PUBLIC_SUPABASE_URL` en
 
 `dist/` bestaat uit losse bestanden en heeft geen server nodig. De paden zijn relatief
 (`base: './'`), dus de map kan op elke plek staan, bijvoorbeeld op
-`https://scoutingjwf.nl/streepje/beheer/`. Zet de bestanden van `dist/` daar neer. Bouw eerst
+`https://scoutingjwf.nl/streepje-beheer/`. Zet de bestanden van `dist/` daar neer. Bouw eerst
 met de echte waarden in `.env`: ze worden bij het bouwen in de pagina gezet.
 
 ## In Supabase instellen (door de beheerder van het project)
@@ -53,7 +53,7 @@ met de echte waarden in `.env`: ze worden bij het bouwen in de pagina gezet.
 1. **Authentication › Sign In / Providers**: inloggen met e-mail aan. Laat anonieme
    toestellen aan staan, de app heeft ze nodig.
 2. **Authentication › URL Configuration**: het adres van de pagina (bijvoorbeeld
-   `https://scoutingjwf.nl/streepje/beheer/`) toevoegen aan *Redirect URLs*. Zonder dat
+   `https://scoutingjwf.nl/streepje-beheer/`) toevoegen aan *Redirect URLs*. Zonder dat
    stuurt de link uit de mail naar het verkeerde adres.
 3. **Eigen mailverzending** (Authentication › SMTP). De ingebouwde mailverzending van
    Supabase is sterk begrensd en bedoeld om uit te proberen; voor echte inlogmails is een
