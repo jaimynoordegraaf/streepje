@@ -15,6 +15,32 @@ export type Rpc = (
   args: Record<string, unknown>
 ) => PromiseLike<{ data: unknown; error: unknown }>;
 
+/** Een mislukte aanroep omdat de functie op de server (nog) niet bestaat. */
+export function isMissingFunction(error: unknown): boolean {
+  const text =
+    typeof error === 'object' && error
+      ? JSON.stringify(error) + String((error as { message?: unknown }).message ?? '')
+      : String(error);
+  return /PGRST202|Could not find the function|does not exist/i.test(text);
+}
+
+/** De stempel van een lijst, of dat de server er nog geen kent (migratie 025). */
+export type Stamp = { supported: true; stamp: string } | { supported: false };
+
+/**
+ * Een paar tientallen tekens die veranderen zodra er iets nieuw is in de lijst
+ * (zie supabase/025-web-stempel.sql). Zo hoeft de pagina de hele lijst niet
+ * steeds op te halen om te weten of er iets is veranderd.
+ */
+export async function fetchStamp(rpc: Rpc, sessionId: string): Promise<Stamp> {
+  const result = await rpc('web_session_stamp', { p_session_id: sessionId });
+  if (result.error) {
+    if (isMissingFunction(result.error)) return { supported: false };
+    throw result.error;
+  }
+  return { supported: true, stamp: JSON.stringify(result.data) };
+}
+
 /** Zo veel turven per keer. De server begrenst op 2000; 1000 is ruim onder de rijgrens van de API. */
 export const PAGE = 1000;
 /** Een rem op het aantal stukken, voor het geval de server steeds hetzelfde terugstuurt. */

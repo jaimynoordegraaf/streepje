@@ -12,7 +12,7 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-import { fetchEvent } from './event';
+import { fetchEvent, fetchStamp, type Stamp } from './event';
 import type { SessionRow } from './rows';
 import type { AppEvent } from '../../src/lib/types';
 
@@ -124,6 +124,11 @@ export async function loadSessions(groupId: string): Promise<WebSession[]> {
 /** Eén lijst helemaal ophalen: personen, menu en alle turven, in stukken. */
 export function loadEvent(sessionId: string): Promise<AppEvent> {
   return fetchEvent((fn, args) => db().rpc(fn, args), sessionId);
+}
+
+/** De stempel van een lijst: verandert als er iets nieuw is. Zie event.ts. */
+export function loadStamp(sessionId: string): Promise<Stamp> {
+  return fetchStamp((fn, args) => db().rpc(fn, args), sessionId);
 }
 
 /** Een melding van de server in gewoon Nederlands. */

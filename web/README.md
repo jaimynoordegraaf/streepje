@@ -23,6 +23,15 @@ nooit een groepscode of een lijstcode te zien. Een adres leest pas na de eerste 
 inloggen, en alleen in de groep(en) waar een groepsbeheerder het aan gekoppeld heeft, in de
 app onder Beheer › Groep › Beheer op het web.
 
+## Verversen
+
+Een lijst wordt één keer helemaal opgehaald. Daarna vraagt de pagina elke halve minuut om een
+"stempel" (`web_session_stamp`, een paar tientallen tekens), alleen zolang het tabblad in beeld is.
+Is de stempel anders, dan haalt hij de lijst opnieuw op. Dat is goedkoop (ongeveer 1 MB per dag met
+de pagina open) en vangt ook streepjes die een telefoon pas dagen later verstuurt.
+Ontbreekt de stempel op de server (migratie `025-web-stempel.sql` nog niet gedraaid), dan werkt
+de pagina nog steeds: dan ververst hij alleen met de knop, en na een minuut terug in beeld.
+
 ## Draaien
 
 ```powershell

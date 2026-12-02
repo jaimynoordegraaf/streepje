@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { fetchEvent, PAGE, type Rpc } from '../src/event';
+import { fetchEvent, fetchStamp, PAGE, type Rpc } from '../src/event';
 import { buildLogLines } from '../../src/lib/log';
 import { buildLogXlsx } from '../../src/lib/log-xlsx';
 import { eventTotalCents, personItemCount, personLines, personTotalCents } from '../../src/lib/totals';
@@ -66,6 +66,7 @@ await run('022-groep-beheer.sql');
 await run('023-lijst-afsluiten.sql');
 await db.exec(`grant all on all tables in schema public to authenticated; grant execute on all functions in schema public to authenticated;`);
 await run('024-web-beheer.sql');
+await run('025-web-stempel.sql');
 
 async function as(uid: string, sql: string, params: unknown[] = []) {
   await db.exec(`set role authenticated; select set_config('test.uid', '${uid}', false);`);
@@ -118,6 +119,10 @@ const rpc: Rpc = async (fn, args) => {
         `select public.web_entries(p_session_id => $1, p_after_at => $2::timestamptz, p_after_id => $3, p_limit => $4) as r`,
         [args.p_session_id, args.p_after_at, args.p_after_id, args.p_limit]
       );
+      return { data: r.rows[0].r, error: null };
+    }
+    if (fn === 'web_session_stamp') {
+      const r = await as(DENNIS, `select public.web_session_stamp($1) as r`, [args.p_session_id]);
       return { data: r.rows[0].r, error: null };
     }
     throw new Error('onbekende functie ' + fn);
@@ -236,6 +241,33 @@ console.log('een persoon uitgeschreven');
     personTotalCents(event, 'p3') ===
       (await db.query(`select coalesce(sum(delta * price_cents), 0)::int as s from public.order_entries where session_id = 'zomer' and person_id = 'p3'`)).rows[0].s
   );
+}
+
+console.log('vanzelf verversen');
+{
+  const first = await fetchStamp(rpc, 'zomer');
+  const second = await fetchStamp(rpc, 'zomer');
+  check(
+    'de stempel is er, en blijft gelijk zolang er niets verandert',
+    first.supported && second.supported && first.stamp === second.stamp
+  );
+  await db.exec(`insert into public.order_entries (id, session_id, person_id, item_id, delta, device_id, price_cents, created_at) values ('nieuw1', 'zomer', 'p3', 'i3', 1, 'dev', 100, '2019-05-05 10:00:00+00')`);
+  const third = await fetchStamp(rpc, 'zomer');
+  check('een nieuwe streep, ook met een oude tijd, geeft een andere stempel', first.supported && third.supported && third.stamp !== first.stamp);
+
+  const reloaded = await fetchEvent(rpc, 'zomer');
+  check('en bij het opnieuw ophalen is de streep er', reloaded.entries.some((e) => e.id === 'nieuw1'));
+
+  const missing = await fetchStamp(async () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.web_session_stamp(p_session_id) in the schema cache' } }), 'zomer');
+  check('zonder migratie 025 weet de pagina dat er geen stempel is, en geeft geen fout', missing.supported === false);
+
+  let thrown = false;
+  try {
+    await fetchStamp(async () => ({ data: null, error: { code: '42501', message: 'permission denied for function web_session_stamp' } }), 'zomer');
+  } catch {
+    thrown = true;
+  }
+  check('een andere fout (geen toegang) wordt wel gemeld, niet als "niet ondersteund" behandeld', thrown);
 }
 
 console.log(`\n${passed} gelukt, ${failed} mislukt`);

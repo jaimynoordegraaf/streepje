@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { errorText, loadEvent, type WebGroup, type WebSession } from './api';
+import { errorText, loadEvent, loadStamp, type WebGroup, type WebSession } from './api';
 import { download, slugify } from './download';
 import { formatDate } from '../../src/lib/csv';
 import { buildLogLines, type LogLine } from '../../src/lib/log';
@@ -43,7 +43,9 @@ const clock = (time: number) => {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 };
 
-/** Komt de pagina na zoveel tijd terug in beeld, dan ververst hij zichzelf. */
+/** Zo vaak kijkt de pagina of er iets nieuw is, zolang hij in beeld is. */
+const CHECK_EVERY_MS = 30_000;
+/** Zonder stempel van de server (nog geen migratie 025): na zoveel tijd terug in beeld, ververst hij. */
 const REFRESH_AFTER_MS = 60_000;
 
 /** Eén lijst: totalen, logboek en export. Alleen kijken; er staat hier niets wat wijzigt. */
@@ -64,6 +66,9 @@ export function ListView({
   const [tab, setTab] = useState<Tab>('totals');
   const [personId, setPersonId] = useState<string | null>(null);
   const busy = useRef(false);
+  // De stempel van de lijst zoals hij bij het laatste ophalen was, en of de server er een kent.
+  const stampRef = useRef<string | null>(null);
+  const [autoOn, setAutoOn] = useState(false);
   const now = useNow(30_000);
 
   /**
@@ -82,7 +87,12 @@ export function ListView({
         setRefreshing(true);
       }
       try {
+        // De stempel eerst, dan de lijst: verandert er onderweg iets, dan is de
+        // stempel bij de volgende controle anders en komt er nog een keer.
+        const before = await loadStamp(session.id).catch(() => ({ supported: false as const }));
         setEvent(await loadEvent(session.id));
+        stampRef.current = before.supported ? before.stamp : null;
+        setAutoOn(before.supported);
         setLoadedAt(Date.now());
         setFailed(null);
         setRefreshFailed(null);
@@ -101,16 +111,43 @@ export function ListView({
     void load(true);
   }, [load]);
 
-  // Terug op het tabblad na een tijdje: meteen bijwerken. Geen vaste teller: zo
-  // vraagt de pagina niets aan de server zolang niemand kijkt.
+  /**
+   * Is er iets nieuw? Dat vraagt de pagina met de stempel (een paar tientallen
+   * tekens), en alleen bij een andere stempel haalt hij de lijst opnieuw op. Een
+   * mislukte controle, bijvoorbeeld zonder verbinding, doet niets: wat je ziet
+   * blijft staan en de volgende controle probeert het opnieuw.
+   */
+  const check = useCallback(async () => {
+    if (busy.current || stampRef.current === null) return;
+    try {
+      const current = await loadStamp(session.id);
+      if (current.supported && current.stamp !== stampRef.current) void load(false);
+    } catch {
+      // volgende keer weer
+    }
+  }, [session.id, load]);
+
+  // Alleen kijken zolang de pagina in beeld is: staat het tabblad op de achtergrond
+  // of is het scherm uit, dan vraagt hij niets aan de server.
+  useEffect(() => {
+    if (!autoOn) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void check();
+    }, CHECK_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [autoOn, check]);
+
+  // Terug op het tabblad: meteen kijken in plaats van op de teller te wachten. Zonder
+  // stempel van de server (nog geen migratie 025) ververst hij na een minuut.
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState !== 'visible' || loadedAt === null) return;
-      if (Date.now() - loadedAt > REFRESH_AFTER_MS) void load(false);
+      if (autoOn) void check();
+      else if (Date.now() - loadedAt > REFRESH_AFTER_MS) void load(false);
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [loadedAt, load]);
+  }, [autoOn, check, loadedAt, load]);
 
   const title = session.name || 'Lopende rekening';
   const minutes = loadedAt === null ? 0 : Math.floor((now - loadedAt) / 60_000);
@@ -147,8 +184,8 @@ export function ListView({
               {refreshing ? 'Bezig…' : 'Ververs'}
             </button>
             <br />
-            Dit is wat er op de server staat. Een telefoon die geen verbinding heeft, stuurt zijn streepjes pas
-            als hij weer online is.
+            {autoOn ? 'Ververst vanzelf zodra er iets nieuws is. ' : ''}Dit is wat er op de server staat. Een telefoon
+            die geen verbinding heeft, stuurt zijn streepjes pas als hij weer online is.
           </p>
           {refreshFailed ? <p className="alert">Verversen mislukte: {refreshFailed}</p> : null}
 
