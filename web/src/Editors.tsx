@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
-import { changeItem, changePerson, createItem, errorText } from './api';
+import { changeItem, changePerson, createItem, errorText, recordPayment } from './api';
 import {
   itemForm,
   itemPatch,
@@ -9,12 +9,14 @@ import {
   personPatch,
   MAX_NAME,
   MAX_NOTE,
+  opFor,
+  paymentCents,
   type ItemForm,
   type PersonForm,
 } from './edit';
 import { LEDGER } from '../../src/lib/ledger';
-import { formatCents } from '../../src/lib/money';
-import { activePeople, peopleForList, personTotalCents, removedPeople } from '../../src/lib/totals';
+import { centsToInput, formatCents } from '../../src/lib/money';
+import { activePeople, peopleForList, personOutstandingCents, personTotalCents, removedPeople } from '../../src/lib/totals';
 import type { AppEvent, LedgerCategory, MenuItem, Person } from '../../src/lib/types';
 
 /** Het resultaat van een actie, om bij de knop te tonen. */
@@ -26,7 +28,7 @@ type Changed = (done: string) => Promise<void> | void;
 /** Wat de pagina doet na een wijziging: de lijst opnieuw ophalen. */
 type Refresh = () => Promise<void> | void;
 
-function Feedback({ message }: { message: Message }) {
+export function Feedback({ message }: { message: Message }) {
   if (!message) return null;
   return (
     <span className={message.kind === 'error' ? 'alert small' : 'dim small'} role="status">
@@ -36,7 +38,7 @@ function Feedback({ message }: { message: Message }) {
 }
 
 /** Voert een wijziging uit en vertaalt een mislukking naar een melding. */
-function useAction(onChanged: Changed) {
+export function useAction(onChanged: Changed) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message>(null);
 
@@ -61,6 +63,94 @@ const LEDGER_OPTIONS: { value: '' | LedgerCategory; label: string }[] = [
   { value: '', label: 'Geen kolom (Overig)' },
   ...LEDGER.map((entry) => ({ value: entry.value, label: entry.money ? 'Overig (geld)' : entry.label })),
 ];
+
+/* ------------------------------------------------------------- betalingen -- */
+
+/**
+ * Een betaling vastleggen of terugboeken bij één persoon (recht 3).
+ *
+ * Een betaling is een bedrag erbij, geen nieuwe stand: een betaling die de bar-iPad intussen
+ * zelf vastlegde telt gewoon mee. Elk verzoek krijgt een eigen nummer, en een herhaling na een
+ * mislukte verzending (zonder verbinding) houdt hetzelfde nummer, zodat een betaling die toch
+ * was aangekomen niet dubbel telt. Er wordt altijd eerst om bevestiging gevraagd, met naam en bedrag.
+ */
+export function PaymentForm({
+  event,
+  person,
+  sessionId,
+  onChanged,
+}: {
+  event: AppEvent;
+  person: Person;
+  sessionId: string;
+  onChanged: Refresh;
+}) {
+  const outstanding = personOutstandingCents(event, person);
+  const [amount, setAmount] = useState(outstanding > 0 ? centsToInput(outstanding) : '');
+  const [notice, setNotice] = useState<string | null>(null);
+  const pending = useRef<{ key: string; op: string } | null>(null);
+  const { busy, message, setMessage, run } = useAction(async (done) => {
+    setNotice(done);
+    await onChanged();
+  });
+
+  function submit(sign: 1 | -1) {
+    const parsed = paymentCents(amount);
+    if ('error' in parsed) return setMessage({ kind: 'error', text: parsed.error });
+    const cents = sign * parsed.cents;
+    const sentence =
+      sign > 0
+        ? `Een betaling van ${formatCents(parsed.cents)} vastleggen voor ${person.name}?\n\nDit komt bij wat al betaald was (nu ${formatCents(person.paidCents)}).`
+        : `${formatCents(parsed.cents)} terugboeken bij ${person.name}?\n\nDit gaat af van wat al betaald was (nu ${formatCents(person.paidCents)}).`;
+    if (!window.confirm(sentence)) return;
+
+    setNotice(null);
+    pending.current = opFor(pending.current, person.id, cents);
+    const op = pending.current.op;
+    void run(
+      async () => {
+        await recordPayment(sessionId, person.id, cents, op);
+        pending.current = null;
+        setAmount('');
+      },
+      sign > 0 ? `Betaling vastgelegd: ${formatCents(parsed.cents)}.` : `Teruggeboekt: ${formatCents(parsed.cents)}.`
+    );
+  }
+
+  return (
+    <div className="card gapTop">
+      <h3>Betaling</h3>
+      <p className="dim small">
+        Betaald: {formatCents(person.paidCents)} · openstaand: {formatCents(outstanding)}
+        {person.paidAt ? ` · laatste betaling ${new Date(person.paidAt).toLocaleDateString('nl-NL')}` : ''}. Een betaling komt
+        erbij bij wat al betaald was; ook een betaling die een telefoon intussen zelf vastlegde telt mee. De pagina bewaart het
+        totaal en de datum van de laatste betaling, geen lijst van losse betalingen.
+      </p>
+      <div className="tools">
+        <div className="narrow">
+          <label className="f" htmlFor="payment-amount">
+            Bedrag (€)
+          </label>
+          <input id="payment-amount" type="text" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setMessage(null); }} />
+        </div>
+        <div className="shrink">
+          <button className="btn primary" disabled={busy} onClick={() => submit(1)}>
+            {busy ? 'Bezig…' : 'Betaling vastleggen'}
+          </button>{' '}
+          <button className="btn" disabled={busy} onClick={() => submit(-1)}>
+            Terugboeken
+          </button>
+        </div>
+      </div>
+      {notice ? (
+        <p className="notice" role="status">
+          ✓ {notice}
+        </p>
+      ) : null}
+      <Feedback message={message} />
+    </div>
+  );
+}
 
 /* ------------------------------------------------------------------ menu -- */
 

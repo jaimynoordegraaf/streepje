@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { errorText, loadEvent, loadStamp, type WebGroup, type WebSession } from './api';
+import { changeClosed, errorText, loadEvent, loadStamp, type WebGroup, type WebSession } from './api';
 import { download, slugify } from './download';
-import { MenuEditor, PeopleEditor } from './Editors';
+import { MenuEditor, PaymentForm, PeopleEditor } from './Editors';
 import { formatDate } from '../../src/lib/csv';
 import { buildLogLines, type LogLine } from '../../src/lib/log';
 import { buildLogXlsx } from '../../src/lib/log-xlsx';
@@ -66,6 +66,8 @@ export function ListView({
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>('totals');
   const [personId, setPersonId] = useState<string | null>(null);
+  const [closing, setClosing] = useState(false);
+  const [closeFailed, setCloseFailed] = useState<string | null>(null);
   const busy = useRef(false);
   // De stempel van de lijst zoals hij bij het laatste ophalen was, en of de server er een kent.
   const stampRef = useRef<string | null>(null);
@@ -150,9 +152,32 @@ export function ListView({
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [autoOn, check, loadedAt, load]);
 
+  /** Afsluiten of weer openen, na bevestiging. */
+  async function toggleClosed() {
+    if (!event || closing) return;
+    const next = !event.closed;
+    const sentence = next
+      ? `${session.name || 'Deze lijst'} afsluiten?\n\nEen afgesloten lijst neemt op de telefoons geen nieuwe streepjes meer aan. Betalingen en de exports blijven werken, en je kunt hem weer openen.`
+      : `${session.name || 'Deze lijst'} weer openen?\n\nDan kunnen er op de telefoons weer streepjes bij.`;
+    if (!window.confirm(sentence)) return;
+    setClosing(true);
+    setCloseFailed(null);
+    try {
+      await changeClosed(session.id, next);
+      await load(false);
+    } catch (error) {
+      setCloseFailed(errorText(error));
+    } finally {
+      setClosing(false);
+    }
+  }
+
   const title = session.name || 'Lopende rekening';
   // Recht 2 of hoger: het menu en de namen aanpassen. De server controleert het nog eens.
   const mayEdit = group.level >= 2;
+  // Recht 3: betalingen vastleggen en de lijst afsluiten of weer openen.
+  const canPay = group.level >= 3;
+  const closed = event ? event.closed : session.closed;
   const minutes = loadedAt === null ? 0 : Math.floor((now - loadedAt) / 60_000);
 
   return (
@@ -165,9 +190,18 @@ export function ListView({
       </p>
       <h2>{title}</h2>
       <div className="pills">
-        <span className={session.closed ? 'pill' : 'pill good'}>{session.closed ? 'Afgesloten' : 'Open'}</span>
+        <span className={closed ? 'pill' : 'pill good'}>{closed ? 'Afgesloten' : 'Open'}</span>
         <span className="pill">{session.kind === 'tab' ? 'Lopende rekening' : 'Evenement'}</span>
-        {mayEdit ? <span className="pill tint">Mag menu en namen aanpassen</span> : null}
+        {canPay ? (
+          <span className="pill tint">Mag ook betalingen, afsluiten en de ledenlijst</span>
+        ) : mayEdit ? (
+          <span className="pill tint">Mag menu en namen aanpassen</span>
+        ) : null}
+        {canPay && event ? (
+          <button className="btn small" disabled={closing || refreshing} onClick={() => void toggleClosed()}>
+            {closing ? 'Bezig…' : closed ? 'Lijst weer openen' : 'Lijst afsluiten'}
+          </button>
+        ) : null}
       </div>
 
       {failed ? (
@@ -192,6 +226,7 @@ export function ListView({
             die geen verbinding heeft, stuurt zijn streepjes pas als hij weer online is.
           </p>
           {refreshFailed ? <p className="alert">Verversen mislukte: {refreshFailed}</p> : null}
+          {closeFailed ? <p className="alert">{closeFailed}</p> : null}
 
           {personId ? (
             <PersonView
@@ -199,6 +234,9 @@ export function ListView({
               personId={personId}
               onBack={() => setPersonId(null)}
               onPick={setPersonId}
+              canPay={canPay}
+              sessionId={session.id}
+              onChanged={() => load(false)}
             />
           ) : (
             <>
@@ -222,7 +260,7 @@ export function ListView({
                 ))}
               </div>
               {tab === 'totals' ? (
-                <Totals event={event} onPick={setPersonId} />
+                <Totals event={event} onPick={setPersonId} canPay={canPay} />
               ) : tab === 'log' ? (
                 <Log event={event} />
               ) : tab === 'menu' && mayEdit ? (
@@ -248,7 +286,7 @@ function addition(event: AppEvent, personId: string): string {
   return [person.note, host ? `gast van ${host}` : null].filter(Boolean).join(' · ');
 }
 
-function Totals({ event, onPick }: { event: AppEvent; onPick: (personId: string) => void }) {
+function Totals({ event, onPick, canPay }: { event: AppEvent; onPick: (personId: string) => void; canPay: boolean }) {
   const [query, setQuery] = useState('');
   const people = useMemo(() => peopleForList(event), [event]);
   const shown = people.filter((person) => person.name.toLowerCase().includes(query.trim().toLowerCase()));
@@ -322,7 +360,9 @@ function Totals({ event, onPick }: { event: AppEvent; onPick: (personId: string)
           streepjes staan nog wel in het logboek.
         </p>
       ) : null}
-      <p className="note">Klik op een naam om te zien wat die persoon precies heeft gestreept.</p>
+      <p className="note">
+        Klik op een naam om te zien wat die persoon precies heeft gestreept{canPay ? ', en om een betaling vast te leggen' : ''}.
+      </p>
       <p className="lock">
         <span aria-hidden="true">🔒</span> Een streep weghalen of iets aanpassen kan hier niet. Dat doe je op de
         telefoon, met de code.
@@ -353,11 +393,17 @@ function PersonView({
   personId,
   onBack,
   onPick,
+  canPay,
+  sessionId,
+  onChanged,
 }: {
   event: AppEvent;
   personId: string;
   onBack: () => void;
   onPick: (personId: string) => void;
+  canPay: boolean;
+  sessionId: string;
+  onChanged: () => Promise<void> | void;
 }) {
   const person: Person | undefined = event.people.find((candidate) => candidate.id === personId);
 
@@ -403,6 +449,8 @@ function PersonView({
         <Stat label="Openstaand" value={formatCents(open)} />
         <Stat label="Consumpties" value={String(personItemCount(event, person.id))} />
       </div>
+
+      {canPay ? <PaymentForm key={person.id} event={event} person={person} sessionId={sessionId} onChanged={onChanged} /> : null}
 
       <h3>Wat er op de rekening staat</h3>
       <div className="tablewrap">

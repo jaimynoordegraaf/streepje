@@ -4,6 +4,7 @@ import { connection, errorText, loadGroups, signOut, type WebGroup, type WebSess
 import { Groups } from './Groups';
 import { ListView } from './ListView';
 import { Login } from './Login';
+import { Roster } from './Roster';
 
 /** Was de link uit de mail verlopen of al gebruikt? Supabase meldt dat in het adres. */
 function linkProblem(): string | null {
@@ -23,6 +24,7 @@ type State =
 export function App() {
   const [state, setState] = useState<State>({ kind: 'start' });
   const [selected, setSelected] = useState<{ group: WebGroup; session: WebSession } | null>(null);
+  const [rosterOf, setRosterOf] = useState<WebGroup | null>(null);
   const [notice] = useState<string | null>(linkProblem);
 
   const refresh = useCallback(async (email: string) => {
@@ -54,6 +56,7 @@ export function App() {
         if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN') setTimeout(() => void refresh(email), 0);
       } else if (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') {
         setSelected(null);
+        setRosterOf(null);
         setState({ kind: 'out' });
       }
     });
@@ -99,8 +102,10 @@ export function App() {
         <p className="dim">Je groepen ophalen…</p>
       ) : selected ? (
         <ListView group={selected.group} session={selected.session} onBack={() => setSelected(null)} />
+      ) : rosterOf ? (
+        <Roster group={rosterOf} onBack={() => setRosterOf(null)} />
       ) : (
-        <Groups groups={state.groups} onOpen={(group, session) => setSelected({ group, session })} />
+        <Groups groups={state.groups} onOpen={(group, session) => setSelected({ group, session })} onRoster={setRosterOf} />
       )}
     </Shell>
   );

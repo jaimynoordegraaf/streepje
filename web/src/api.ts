@@ -12,7 +12,23 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-import { addMenuItem, editMenuItem, editPerson, fetchEvent, fetchStamp, type Stamp } from './event';
+import {
+  addMenuItem,
+  addPayment,
+  addRosterMember,
+  addSection,
+  editMenuItem,
+  editPerson,
+  editRosterMember,
+  fetchEvent,
+  fetchRoster,
+  fetchStamp,
+  removeSection,
+  renameSection,
+  setClosed,
+  type RosterData,
+  type Stamp,
+} from './event';
 import type { SessionRow } from './rows';
 import type { AppEvent } from '../../src/lib/types';
 
@@ -134,6 +150,21 @@ export const createItem = (sessionId: string, item: Parameters<typeof addMenuIte
 export const changePerson = (sessionId: string, personId: string, patch: Record<string, unknown>) =>
   editPerson((fn, args) => db().rpc(fn, args), sessionId, personId, patch);
 
+/** Betalingen, afsluiten en de ledenlijst (recht 3). De server controleert het recht en de waarden nog eens. */
+export const recordPayment = (sessionId: string, personId: string, cents: number, op: string) =>
+  addPayment((fn, args) => db().rpc(fn, args), sessionId, personId, cents, op);
+export const changeClosed = (sessionId: string, closed: boolean) =>
+  setClosed((fn, args) => db().rpc(fn, args), sessionId, closed);
+export const loadRoster = (groupId: string): Promise<RosterData> => fetchRoster((fn, args) => db().rpc(fn, args), groupId);
+export const rosterAdd = (groupId: string, name: string, sectionId: string | null) =>
+  addRosterMember((fn, args) => db().rpc(fn, args), groupId, name, sectionId);
+export const rosterChange = (groupId: string, id: string, patch: Record<string, unknown>) =>
+  editRosterMember((fn, args) => db().rpc(fn, args), groupId, id, patch);
+export const sectionAdd = (groupId: string, name: string) => addSection((fn, args) => db().rpc(fn, args), groupId, name);
+export const sectionRename = (groupId: string, id: string, name: string) =>
+  renameSection((fn, args) => db().rpc(fn, args), groupId, id, name);
+export const sectionRemove = (groupId: string, id: string) => removeSection((fn, args) => db().rpc(fn, args), groupId, id);
+
 /** De stempel van een lijst: verandert als er iets nieuw is. Zie event.ts. */
 export function loadStamp(sessionId: string): Promise<Stamp> {
   return fetchStamp((fn, args) => db().rpc(fn, args), sessionId);
@@ -156,6 +187,11 @@ export function errorText(error: unknown): string {
   if (/note is at most/i.test(message)) return 'Een toevoeging is hoogstens 80 tekens.';
   if (/price is between/i.test(message)) return 'Een prijs ligt tussen € 0 en € 1000.';
   if (/Cannot change/i.test(message)) return 'Dit kan hier niet gewijzigd worden.';
+  if (/cannot go below zero/i.test(message)) return 'Er is niet zoveel betaald: het totaal kan niet onder nul.';
+  if (/amount is at most/i.test(message)) return 'Een bedrag is hoogstens € 10.000.';
+  if (/needs a unique number/i.test(message)) return 'Er ging iets mis met dit verzoek. Ververs de pagina en probeer het opnieuw.';
+  if (/Name already exists/i.test(message)) return 'Deze naam staat er al.';
+  if (/No such (member|section|person)/i.test(message)) return 'Dit staat niet meer op de lijst. Ververs de pagina.';
   if (/Could not find the function|PGRST202/i.test(message)) {
     return 'De server is hier nog niet op ingesteld (migratie 024 ontbreekt).';
   }

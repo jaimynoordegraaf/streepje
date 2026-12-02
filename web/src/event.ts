@@ -73,6 +73,59 @@ export async function editPerson(rpc: Rpc, sessionId: string, personId: string, 
   check(await rpc('web_edit_person', { p_session_id: sessionId, p_person_id: personId, p_patch: patch }));
 }
 
+/**
+ * Een betaling vastleggen: een bedrag erbij, of eraf bij een negatief bedrag (recht 3).
+ * Elk verzoek heeft een eigen nummer: een herhaling van hetzelfde nummer telt niet nog
+ * een keer, ook niet als het antwoord de eerste keer wegviel. Geeft het nieuwe totaal terug.
+ */
+export async function addPayment(rpc: Rpc, sessionId: string, personId: string, cents: number, op: string): Promise<number> {
+  const result = await rpc('web_add_payment', { p_session_id: sessionId, p_person_id: personId, p_cents: cents, p_op: op });
+  check(result);
+  return Number(result.data);
+}
+
+/** Een lijst afsluiten of weer openen (recht 3). */
+export async function setClosed(rpc: Rpc, sessionId: string, closed: boolean): Promise<void> {
+  check(await rpc('web_set_closed', { p_session_id: sessionId, p_closed: closed }));
+}
+
+export type RosterData = {
+  sections: { id: string; name: string }[];
+  members: { id: string; name: string; section_id: string | null; removed_at: string | null }[];
+};
+
+/** De ledenlijst en de speltakken van een groep (recht 3). */
+export async function fetchRoster(rpc: Rpc, groupId: string): Promise<RosterData> {
+  const result = await rpc('web_roster', { p_group_id: groupId });
+  check(result);
+  const data = (result.data ?? {}) as Partial<RosterData>;
+  return { sections: data.sections ?? [], members: data.members ?? [] };
+}
+
+export async function addRosterMember(rpc: Rpc, groupId: string, name: string, sectionId: string | null): Promise<string> {
+  const result = await rpc('web_roster_add', { p_group_id: groupId, p_name: name, p_section_id: sectionId });
+  check(result);
+  return String(result.data);
+}
+
+export async function editRosterMember(rpc: Rpc, groupId: string, id: string, patch: Record<string, unknown>): Promise<void> {
+  check(await rpc('web_roster_edit', { p_group_id: groupId, p_id: id, p_patch: patch }));
+}
+
+export async function addSection(rpc: Rpc, groupId: string, name: string): Promise<string> {
+  const result = await rpc('web_section_add', { p_group_id: groupId, p_name: name });
+  check(result);
+  return String(result.data);
+}
+
+export async function renameSection(rpc: Rpc, groupId: string, id: string, name: string): Promise<void> {
+  check(await rpc('web_section_edit', { p_group_id: groupId, p_id: id, p_name: name }));
+}
+
+export async function removeSection(rpc: Rpc, groupId: string, id: string): Promise<void> {
+  check(await rpc('web_section_remove', { p_group_id: groupId, p_id: id }));
+}
+
 /** Zo veel turven per keer. De server begrenst op 2000; 1000 is ruim onder de rijgrens van de API. */
 export const PAGE = 1000;
 /** Een rem op het aantal stukken, voor het geval de server steeds hetzelfde terugstuurt. */

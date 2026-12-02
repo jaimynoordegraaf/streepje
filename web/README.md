@@ -90,7 +90,23 @@ recht 3. De server (`supabase/027-web-schrijven.sql`) controleert het recht en a
 samen met wat de telefoons sturen (026), dus een betaling van de iPad raakt niet kwijt door een wijziging
 op het web.
 
+## Betalingen, afsluiten en de ledenlijst (recht 3)
+
+Een adres met recht 3 mag daarnaast:
+
+- **Een betaling vastleggen of terugboeken** bij een persoon (open de persoon via Totalen). Een betaling is een
+  bedrag erbij, geen nieuwe stand: ook een betaling die de bar-iPad intussen zelf vastlegde telt mee. Elk verzoek
+  heeft een eigen nummer, en een herhaling na een mislukte verzending houdt hetzelfde nummer, zodat een betaling
+  die toch was aangekomen niet dubbel telt. Er wordt altijd eerst om bevestiging gevraagd, met naam en bedrag.
+  De pagina bewaart het totaal en de datum van de laatste betaling, geen lijst van losse betalingen.
+- **Een lijst afsluiten en weer openen**, met de knop naast Open/Afgesloten.
+- **De ledenlijst beheren**, via de knop Ledenlijst bij de groep: namen toevoegen, hernoemen, van speltak
+  veranderen, weghalen en terugzetten, en speltakken toevoegen, hernoemen en weghalen. Alleen namen en
+  speltak, geen telefoonnummers of adressen.
+
+Strepen weghalen en correcties kunnen hier nooit, in geen enkel recht. De server (`supabase/028-web-fase3.sql`)
+controleert het recht en alle waarden zelf.
+
 ## Later
 
-Recht 3 (betalingen, afsluiten en de ledenlijst) staat in de koppeling al klaar (`group_web_access.level`),
-maar doet nog niets. De voorraad komt daarna.
+De voorraad komt daarna.

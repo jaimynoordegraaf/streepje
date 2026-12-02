@@ -6,9 +6,11 @@ import { errorText, loadSessions, type WebGroup, type WebSession } from './api';
 export function Groups({
   groups,
   onOpen,
+  onRoster,
 }: {
   groups: WebGroup[];
   onOpen: (group: WebGroup, session: WebSession) => void;
+  onRoster: (group: WebGroup) => void;
 }) {
   if (groups.length === 0) {
     return (
@@ -29,7 +31,7 @@ export function Groups({
       <h2>Je groepen</h2>
       <p className="dim lead">De groepen waar jouw e-mailadres aan gekoppeld is.</p>
       {groups.map((group) => (
-        <GroupBlock key={group.id} group={group} onOpen={onOpen} />
+        <GroupBlock key={group.id} group={group} onOpen={onOpen} onRoster={onRoster} />
       ))}
     </>
   );
@@ -38,9 +40,11 @@ export function Groups({
 function GroupBlock({
   group,
   onOpen,
+  onRoster,
 }: {
   group: WebGroup;
   onOpen: (group: WebGroup, session: WebSession) => void;
+  onRoster: (group: WebGroup) => void;
 }) {
   const [sessions, setSessions] = useState<WebSession[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -57,7 +61,17 @@ function GroupBlock({
 
   return (
     <section className="grp">
-      <h3>{group.name}</h3>
+      <h3>
+        {group.name}
+        {group.level >= 3 ? (
+          <>
+            {' '}
+            <button className="btn small" onClick={() => onRoster(group)}>
+              Ledenlijst
+            </button>
+          </>
+        ) : null}
+      </h3>
       {failed ? <p className="alert">{failed}</p> : null}
       {sessions === null && !failed ? <p className="dim">Lijsten ophalen…</p> : null}
       {sessions?.length === 0 ? <p className="dim">Nog geen lijsten in deze groep.</p> : null}

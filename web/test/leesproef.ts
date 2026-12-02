@@ -18,8 +18,24 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { addMenuItem, editMenuItem, editPerson, fetchEvent, fetchStamp, PAGE, type Rpc } from '../src/event';
-import { itemForm, itemPatch, newItem, personForm, personPatch } from '../src/edit';
+import {
+  addMenuItem,
+  addPayment,
+  addRosterMember,
+  addSection,
+  editMenuItem,
+  editPerson,
+  editRosterMember,
+  fetchEvent,
+  fetchRoster,
+  fetchStamp,
+  PAGE,
+  removeSection,
+  renameSection,
+  setClosed,
+  type Rpc,
+} from '../src/event';
+import { itemForm, itemPatch, newItem, opFor, paymentCents, personForm, personPatch } from '../src/edit';
 import { buildLogLines } from '../../src/lib/log';
 import { buildLogXlsx } from '../../src/lib/log-xlsx';
 import { eventTotalCents, personItemCount, personLines, personTotalCents } from '../../src/lib/totals';
@@ -70,6 +86,7 @@ await run('024-web-beheer.sql');
 await run('025-web-stempel.sql');
 await run('026-geen-overschrijven.sql');
 await run('027-web-schrijven.sql');
+await run('028-web-fase3.sql');
 
 async function as(uid: string, sql: string, params: unknown[] = []) {
   await db.exec(`set role authenticated; select set_config('test.uid', '${uid}', false);`);
@@ -84,7 +101,7 @@ async function as(uid: string, sql: string, params: unknown[] = []) {
 await as(IPAD, `select public.create_group('g', 'Barploeg', 'K4P7QX')`);
 await as(IPAD, `select public.create_session('zomer', 'ZOMERX', 'Lopende rekening 2026', 'tab')`);
 await as(IPAD, `update public.sessions set group_id = 'g' where id = 'zomer'`);
-await as(IPAD, `select public.invite_web_access('g', 'dennis@voorbeeld.nl', 2)`);
+await as(IPAD, `select public.invite_web_access('g', 'dennis@voorbeeld.nl', 3)`);
 await as(DENNIS, `select public.claim_web_access()`);
 await db.exec(`
 insert into public.session_people (id, session_id, name, note, billing, guest_of, paid_cents, paid_at) values
@@ -328,6 +345,70 @@ console.log('aanpassen');
     refused = true;
   }
   check('een betaling wijzigen via het web wordt door de server geweigerd', refused);
+}
+
+console.log('betalingen, afsluiten en ledenlijst');
+{
+  // -- bedragen en nummers, vooraf
+  const ok = paymentCents('12,50');
+  check('een bedrag met komma wordt centen', 'cents' in ok && ok.cents === 1250);
+  check('nul, tekst, negatief en te veel worden vooraf geweigerd', ['0', 'abc', '-5', '', '10000,01', '99999'].every((text) => 'error' in paymentCents(text)));
+  const first = opFor(null, 'p1', 1000);
+  check('een herhaling van dezelfde betaling houdt hetzelfde nummer', opFor(first, 'p1', 1000).op === first.op);
+  check('een ander bedrag of een andere persoon krijgt een nieuw nummer', opFor(first, 'p1', 500).op !== first.op && opFor(first, 'p2', 1000).op !== first.op && opFor(first, 'p1', -1000).op !== first.op);
+
+  // -- betalen, via dezelfde aanroepen als de pagina
+  const before = (await fetchEvent(rpc, 'zomer')).people.find((p) => p.id === 'p2')!;
+  const total = await addPayment(rpc, 'zomer', 'p2', 1000, 'test-fase3-betaling-1');
+  const after = (await fetchEvent(rpc, 'zomer')).people.find((p) => p.id === 'p2')!;
+  check('een betaling van €10 geeft het nieuwe totaal terug en staat bij het opnieuw ophalen', total === before.paidCents + 1000 && after.paidCents === before.paidCents + 1000 && after.paidAt !== null, JSON.stringify({ total, before: before.paidCents, after: after.paidCents }));
+  await addPayment(rpc, 'zomer', 'p2', 1000, 'test-fase3-betaling-1');
+  check('dezelfde verzending nog een keer (zonder antwoord) telt niet dubbel', (await fetchEvent(rpc, 'zomer')).people.find((p) => p.id === 'p2')!.paidCents === after.paidCents);
+  await addPayment(rpc, 'zomer', 'p2', -400, 'test-fase3-betaling-2');
+  check('terugboeken gaat eraf', (await fetchEvent(rpc, 'zomer')).people.find((p) => p.id === 'p2')!.paidCents === after.paidCents - 400);
+  let refused = false;
+  try {
+    await addPayment(rpc, 'zomer', 'p2', -99999, 'test-fase3-betaling-3');
+  } catch {
+    refused = true;
+  }
+  check('meer terugboeken dan er betaald is wordt door de server geweigerd', refused);
+
+  // -- afsluiten
+  await setClosed(rpc, 'zomer', true);
+  check('een lijst afsluiten', (await fetchEvent(rpc, 'zomer')).closed === true);
+  const stampClosed = await fetchStamp(rpc, 'zomer');
+  await setClosed(rpc, 'zomer', false);
+  const stampOpen = await fetchStamp(rpc, 'zomer');
+  check('en weer openen, en de stempel ziet het verschil', (await fetchEvent(rpc, 'zomer')).closed === false && stampClosed.supported && stampOpen.supported && stampClosed.stamp !== stampOpen.stamp);
+
+  // -- ledenlijst
+  const empty = await fetchRoster(rpc, 'g');
+  const section = await addSection(rpc, 'g', 'Welpen');
+  const member = await addRosterMember(rpc, 'g', 'Anne de Vries', section);
+  await editRosterMember(rpc, 'g', member, { name: 'Anne van Dijk' });
+  await renameSection(rpc, 'g', section, 'Welpen en bevers');
+  const roster = await fetchRoster(rpc, 'g');
+  check(
+    'de ledenlijst: speltak en naam toevoegen en hernoemen, zoals de pagina het doet',
+    empty.members.length === 0 && roster.sections.length === 1 && roster.sections[0].name === 'Welpen en bevers' && roster.members.length === 1 && roster.members[0].name === 'Anne van Dijk' && roster.members[0].section_id === section,
+    JSON.stringify(roster)
+  );
+  await editRosterMember(rpc, 'g', member, { removed: true });
+  const gone = await fetchRoster(rpc, 'g');
+  await removeSection(rpc, 'g', section);
+  const noSection = await fetchRoster(rpc, 'g');
+  check('weghalen en een speltak verwijderen: de naam blijft staan, zonder speltak', gone.members[0].removed_at !== null && noSection.sections.length === 0 && noSection.members[0].section_id === null);
+  const back = await addRosterMember(rpc, 'g', 'anne VAN dijk', null);
+  const restored = (await fetchRoster(rpc, 'g')).members;
+  check('een weggehaalde naam die terugkomt (andere hoofdletters) wordt teruggezet, geen tweede rij', back === member && restored.length === 1 && restored[0].removed_at === null);
+  let dup = false;
+  try {
+    await addRosterMember(rpc, 'g', 'Anne van Dijk', null);
+  } catch {
+    dup = true;
+  }
+  check('dezelfde naam nog een keer, terwijl hij meedoet, wordt geweigerd', dup);
 }
 
 console.log(`\n${passed} gelukt, ${failed} mislukt`);

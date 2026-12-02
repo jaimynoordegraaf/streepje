@@ -59,6 +59,35 @@ export function priceCents(text: string): { cents: number } | { error: string } 
   return { cents };
 }
 
+/** Een betaling is hoogstens € 10.000, zoals de server. */
+export const MAX_PAYMENT_CENTS = 1_000_000;
+
+/** Een bedrag voor een betaling of terugboeking, in centen: meer dan nul. */
+export function paymentCents(text: string): { cents: number } | { error: string } {
+  const cents = parsePrice(text);
+  if (cents === null || cents === 0) return { error: 'Vul een bedrag in, bijvoorbeeld 12,50.' };
+  if (cents > MAX_PAYMENT_CENTS) return { error: 'Een bedrag is hoogstens € 10.000.' };
+  return { cents };
+}
+
+/** Een nieuw verzendnummer voor een betaling. Hetzelfde nummer opnieuw sturen telt niet dubbel. */
+export function newOp(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/**
+ * Het verzendnummer voor een betaling van dit bedrag aan deze persoon. Een herhaling na
+ * een mislukte verzending (bijvoorbeeld zonder verbinding) krijgt hetzelfde nummer: is de
+ * eerste toch aangekomen, dan telt de tweede niet nog een keer. Een ander bedrag of een
+ * andere persoon is een nieuwe betaling en krijgt een nieuw nummer.
+ */
+export function opFor(pending: { key: string; op: string } | null, personId: string, cents: number): { key: string; op: string } {
+  const key = `${personId}|${cents}`;
+  return pending && pending.key === key ? pending : { key, op: newOp() };
+}
+
 /** De patch voor een item: alleen de velden die anders zijn. Leeg betekent: niets veranderd. */
 export function itemPatch(item: MenuItem, form: ItemForm): Result {
   const patch: Patch = {};

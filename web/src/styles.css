@@ -516,3 +516,18 @@ td.actions .btn {
   font-weight: 600;
   color: var(--good);
 }
+
+/* ---- betalingen en ledenlijst (recht 3) ---- */
+
+.card .tools {
+  margin-bottom: 8px;
+}
+
+h3 .btn {
+  vertical-align: middle;
+  margin-left: 6px;
+}
+
+.pills .btn {
+  margin-left: 4px;
+}
