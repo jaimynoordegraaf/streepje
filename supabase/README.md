@@ -61,6 +61,12 @@ other group admins. Its test is `node supabase/test/groep-beheer.mjs`.
 `023-lijst-afsluiten.sql` lets a season tab be closed, and makes reopening any
 list go through `reopen_session`. Run it before the app that closes lists reaches
 the phones. Its test is `node supabase/test/lijst-afsluiten.mjs`.
+`024-web-beheer.sql` is the database side of the web page for the treasurer (`web/`):
+a group admin links an e-mail address, and that address reads the lists of the group
+through the `web_*` functions, never through the tables, and never sees a join code.
+Run it after 022 and 023, before the app with "Beheer op het web" reaches the phones.
+Its test is `node supabase/test/web-beheer.mjs`; `cd web && npm test` proves the page reads
+a list correctly through those functions.
 
 To check for group admins who left the group before 022 (they kept write access
 to the member list), paste this read-only query:
