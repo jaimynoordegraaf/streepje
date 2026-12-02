@@ -29,10 +29,10 @@ Metro per platform. Android fetches assets such as fonts over plain
 `http://host:port`, even when the bundle came over https, so it needs its own http
 address. The exact commands are in `AGENTS.md`, under "Test on both phones".
 
-On the same network as the PC, `start.ps1` serves on the PC's real LAN address:
+On the same network as the PC, `start.ps1` serves the dev build on the PC's real
+LAN address:
 
 ```
-$env:APP_VARIANT = 'development'
 powershell -ExecutionPolicy Bypass -File .\start.ps1
 ```
 
