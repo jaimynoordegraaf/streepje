@@ -36,7 +36,7 @@ const VREEMD = '00000000-0000-0000-0000-0000000000d4'; // doet niet mee
 await db.exec(`
 create role anon; create role authenticated; create role service_role;
 create schema auth;
-create table auth.users (id uuid primary key);
+create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, is_anonymous boolean not null default false);
 create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('test.uid', true), '')::uuid;
 $$;
@@ -88,6 +88,9 @@ check('voor 023: een rekening blijft altijd open', (await closed('tab')) === fal
 
 await run('023-lijst-afsluiten.sql');
 await run('023-lijst-afsluiten.sql');
+// Voor wie meer migraties ná 023 wil meeproeven, bijvoorbeeld de bewaker van 028:
+//   EXTRA_MIGRATIONS=024-web-beheer.sql,026-geen-overschrijven.sql,027-web-schrijven.sql,028-web-fase3.sql
+for (const name of (process.env.EXTRA_MIGRATIONS ?? '').split(',').map((n) => n.trim()).filter(Boolean)) await run(name);
 check('023 draait twee keer zonder fout', true);
 check('023 zet zelf niets dicht', (await closed('tab')) === false && (await closed('feest')) === false);
 
