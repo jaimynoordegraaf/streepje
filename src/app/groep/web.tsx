@@ -18,6 +18,7 @@ import { Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, Share, View } from 'react-native';
 
+import { Choice } from '@/components/modals';
 import { Text } from '@/components/text';
 import { Button, Card, EmptyState, Field, Screen, SectionTitle, useBottomInset } from '@/components/ui';
 import { describeError } from '@/lib/errors';
@@ -25,10 +26,13 @@ import { useStore } from '@/lib/store';
 import { isSyncConfigured } from '@/lib/supabase';
 import { fetchWebAccess, inviteWebAccess, revokeWebAccess, type WebAccess } from '@/lib/sync';
 import {
+  ACCESS_CHOICES,
   WEB_BEHEER_URL,
   accessLabel,
   looksLikeEmail,
+  otherLevel,
   webAccessErrorText,
+  type AccessLevel,
 } from '@/lib/web-beheer';
 import { space, useTheme } from '@/theme';
 
@@ -44,6 +48,8 @@ export default function WebAccessScreen() {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState('');
+  // Wat het nieuwe adres mag. Begint altijd bij kijken: aanpassen is een bewuste keuze.
+  const [level, setLevel] = useState<AccessLevel>(1);
   const [failed, setFailed] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -85,11 +91,53 @@ export default function WebAccessScreen() {
       Alert.alert('Geen e-mailadres', 'Typ een e-mailadres, bijvoorbeeld naam@voorbeeld.nl.');
       return;
     }
-    run('Koppelen mislukt', async () => {
-      await inviteWebAccess(group.id, address, 1);
-      setEmail('');
-      await load();
-    });
+    const submit = () =>
+      run('Koppelen mislukt', async () => {
+        await inviteWebAccess(group.id, address, level);
+        setEmail('');
+        setLevel(1);
+        await load();
+      });
+    // Aanpassen kan het menu en de namen van alle lijsten van de groep veranderen:
+    // eerst bevestigen. Kijken is onschuldig.
+    if (level === 2) confirmEdit(address, submit);
+    else submit();
+  };
+
+  /** Vraagt om bevestiging voor het recht om aan te passen. Het venster is een Alert, dus geen modal erbinnen. */
+  const confirmEdit = (address: string, then: () => void) => {
+    if (!group) return;
+    Alert.alert(
+      `${address} mag aanpassen?`,
+      `Dit adres kan op de beheerpagina het menu en de prijzen van alle lijsten van ${group.name} aanpassen, en namen hernoemen, van de lijst halen en terugzetten. Streepjes weghalen of betalingen vastleggen kan nooit.`,
+      [
+        { text: 'Annuleren', style: 'cancel' },
+        { text: 'Ja, mag aanpassen', onPress: then },
+      ]
+    );
+  };
+
+  /** Het recht van een gekoppeld adres omzetten: van kijken naar aanpassen, of terug. */
+  const changeLevel = (item: WebAccess) => {
+    if (!group) return;
+    const next = otherLevel(item.level);
+    const apply = () =>
+      run('Recht wijzigen mislukt', async () => {
+        await inviteWebAccess(group.id, item.email, next);
+        await load();
+      });
+    if (next === 2) {
+      confirmEdit(item.email, apply);
+      return;
+    }
+    Alert.alert(
+      `${item.email} alleen laten kijken?`,
+      'Dit adres kan daarna niets meer aanpassen, alleen kijken en exporteren. Wat al aangepast is, blijft zoals het is.',
+      [
+        { text: 'Annuleren', style: 'cancel' },
+        { text: 'Alleen kijken', onPress: apply },
+      ]
+    );
   };
 
   const confirmUnlink = (item: WebAccess) => {
@@ -134,7 +182,8 @@ export default function WebAccessScreen() {
         contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 48 + bottomInset }}>
         <Text style={{ color: theme.textDim, fontSize: 13, lineHeight: 19 }}>
           Wie hier staat kan op de beheerpagina inloggen met een link per e-mail en de lijsten van{' '}
-          {group.name} bekijken en exporteren. Een streep weghalen kan daar nooit; dat blijft op de
+          {group.name} bekijken en exporteren. Met het recht om aan te passen kan een adres ook het
+          menu, de prijzen en de namen wijzigen. Een streep weghalen kan daar nooit; dat blijft op de
           telefoon, met de code.
         </Text>
 
@@ -169,15 +218,26 @@ export default function WebAccessScreen() {
                       {accessLabel(item.level)} · {item.claimed ? 'Heeft ingelogd' : 'Nog niet ingelogd'}
                     </Text>
                   </View>
-                  <Pressable
-                    onPress={() => confirmUnlink(item)}
-                    disabled={busy}
-                    hitSlop={8}
-                    accessibilityRole="button">
-                    <Text style={{ color: theme.danger, fontWeight: '700', fontSize: 14 }}>
-                      Ontkoppel
-                    </Text>
-                  </Pressable>
+                  <View style={{ alignItems: 'flex-end', gap: space.sm }}>
+                    <Pressable
+                      onPress={() => changeLevel(item)}
+                      disabled={busy}
+                      hitSlop={8}
+                      accessibilityRole="button">
+                      <Text style={{ color: theme.link, fontWeight: '700', fontSize: 14 }}>
+                        {otherLevel(item.level) === 2 ? 'Mag aanpassen' : 'Alleen kijken'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => confirmUnlink(item)}
+                      disabled={busy}
+                      hitSlop={8}
+                      accessibilityRole="button">
+                      <Text style={{ color: theme.danger, fontWeight: '700', fontSize: 14 }}>
+                        Ontkoppel
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
               ))}
             </Card>
@@ -195,6 +255,14 @@ export default function WebAccessScreen() {
             autoCorrect={false}
             onSubmitEditing={link}
           />
+          <Choice<string>
+            options={ACCESS_CHOICES.map((choice) => ({ value: String(choice.level), label: choice.label }))}
+            value={String(level)}
+            onChange={(value) => setLevel(value === '2' ? 2 : 1)}
+          />
+          <Text style={{ color: theme.textDim, fontSize: 12, lineHeight: 17 }}>
+            {ACCESS_CHOICES.find((choice) => choice.level === level)?.hint}
+          </Text>
           <Button
             title={busy ? 'Bezig…' : 'Koppel'}
             disabled={busy || email.trim() === ''}

@@ -21,10 +21,35 @@ export function looksLikeEmail(text: string): boolean {
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(text.trim());
 }
 
-/** Het recht van een gekoppeld adres, in woorden. Fase 1 kent alleen het eerste. */
+/**
+ * Wat een adres op de beheerpagina mag. Recht 3 (betalingen, afsluiten, ledenlijst)
+ * bestaat in de database maar doet nog niets, dus de app biedt het niet aan.
+ */
+export type AccessLevel = 1 | 2;
+
+export const ACCESS_CHOICES: { level: AccessLevel; label: string; hint: string }[] = [
+  {
+    level: 1,
+    label: 'Kijken',
+    hint: 'Totalen, logboek en de twee exports. Bedoeld voor wie alleen de cijfers nodig heeft, zoals de penningmeester.',
+  },
+  {
+    level: 2,
+    label: 'Ook aanpassen',
+    hint: 'Daarnaast het menu en de prijzen van de lijsten aanpassen, en namen hernoemen, van de lijst halen en terugzetten. Streepjes weghalen of betalingen vastleggen kan nooit.',
+  },
+];
+
+/** Het recht van een gekoppeld adres, in woorden. */
 export function accessLabel(level: number): string {
   if (level === 1) return 'Kijken en exporteren';
+  if (level === 2) return 'Kijken, exporteren, menu en namen aanpassen';
   return `Recht ${level} (nog niet in gebruik)`;
+}
+
+/** Het andere recht: wie kan aanpassen kan daarna alleen kijken, en andersom. */
+export function otherLevel(level: number): AccessLevel {
+  return level >= 2 ? 1 : 2;
 }
 
 /** De meldingen van de database in gewoon Nederlands. */
