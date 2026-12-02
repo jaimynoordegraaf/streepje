@@ -468,3 +468,51 @@ ul + h3,
 p + h3 {
   margin-top: 20px;
 }
+
+/* ---- aanpassen (recht 2) ---- */
+
+.pill.tint {
+  background: var(--tint);
+  color: #161616;
+}
+
+input.cell,
+select.cell {
+  min-height: 36px;
+  min-width: 110px;
+}
+
+select.cell.auto {
+  width: auto;
+}
+
+input.cell.price {
+  min-width: 70px;
+  width: 80px;
+  text-align: right;
+}
+
+td.actions {
+  white-space: normal;
+  min-width: 150px;
+}
+
+td.actions .btn {
+  margin: 2px 4px 2px 0;
+}
+
+.tools .narrow {
+  max-width: 120px;
+  min-width: 90px;
+}
+
+.tools .shrink {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.notice {
+  margin: 0 0 10px;
+  font-weight: 600;
+  color: var(--good);
+}

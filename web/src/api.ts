@@ -12,7 +12,7 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-import { fetchEvent, fetchStamp, type Stamp } from './event';
+import { addMenuItem, editMenuItem, editPerson, fetchEvent, fetchStamp, type Stamp } from './event';
 import type { SessionRow } from './rows';
 import type { AppEvent } from '../../src/lib/types';
 
@@ -126,6 +126,14 @@ export function loadEvent(sessionId: string): Promise<AppEvent> {
   return fetchEvent((fn, args) => db().rpc(fn, args), sessionId);
 }
 
+/** Het menu en de personen wijzigen. De server controleert het recht en de waarden nog eens. */
+export const changeItem = (sessionId: string, itemId: string, patch: Record<string, unknown>) =>
+  editMenuItem((fn, args) => db().rpc(fn, args), sessionId, itemId, patch);
+export const createItem = (sessionId: string, item: Parameters<typeof addMenuItem>[2]) =>
+  addMenuItem((fn, args) => db().rpc(fn, args), sessionId, item);
+export const changePerson = (sessionId: string, personId: string, patch: Record<string, unknown>) =>
+  editPerson((fn, args) => db().rpc(fn, args), sessionId, personId, patch);
+
 /** De stempel van een lijst: verandert als er iets nieuw is. Zie event.ts. */
 export function loadStamp(sessionId: string): Promise<Stamp> {
   return fetchStamp((fn, args) => db().rpc(fn, args), sessionId);
@@ -142,7 +150,12 @@ export function errorText(error: unknown): string {
   if (/rate limit|too many/i.test(message)) {
     return 'Er zijn net te veel inloglinks gevraagd. Wacht een paar minuten en probeer het dan opnieuw.';
   }
-  if (/No access/i.test(message)) return 'Je hebt voor deze lijst geen toegang (meer).';
+  if (/No access/i.test(message)) return 'Je hebt hier geen recht (meer) voor.';
+  if (/No such (item|person)/i.test(message)) return 'Dit staat niet meer op de lijst. Ververs de pagina.';
+  if (/name is 1 to 60/i.test(message)) return 'Een naam is 1 tot 60 tekens.';
+  if (/note is at most/i.test(message)) return 'Een toevoeging is hoogstens 80 tekens.';
+  if (/price is between/i.test(message)) return 'Een prijs ligt tussen € 0 en € 1000.';
+  if (/Cannot change/i.test(message)) return 'Dit kan hier niet gewijzigd worden.';
   if (/Could not find the function|PGRST202/i.test(message)) {
     return 'De server is hier nog niet op ingesteld (migratie 024 ontbreekt).';
   }

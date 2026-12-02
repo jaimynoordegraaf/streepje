@@ -77,9 +77,20 @@ Elk e-mailadres kan een inloglink aanvragen, en daarmee een account krijgen. Zo'
 heeft geen enkel recht tot een groepsbeheerder het adres koppelt, en de pagina verklapt niet
 welke adressen gekoppeld zijn.
 
+## Aanpassen (recht 2)
+
+Een adres met recht 2 of hoger ziet bij een lijst twee extra tabbladen: **Menu en prijzen** en **Leden**
+(bij een evenement **Personen**). Daar wijzig je naam, prijs, kolom van de penningmeester en soort van een
+item, haal je een item weg of voeg je er een toe, en hernoem je mensen, pas je een toevoeging aan, haal je
+iemand van de lijst of zet je hem terug. Alleen wat je veranderde gaat naar de server, zodat een wijziging van
+de naam niet de prijs overschrijft die intussen op de iPad is aangepast.
+
+Strepen weghalen en correcties kunnen hier nooit, in geen enkel recht. Betalingen en afsluiten komen pas bij
+recht 3. De server (`supabase/027-web-schrijven.sql`) controleert het recht en alle waarden zelf, en voegt
+samen met wat de telefoons sturen (026), dus een betaling van de iPad raakt niet kwijt door een wijziging
+op het web.
+
 ## Later
 
-Fase 2 (menu, prijzen en personen aanpassen) en fase 3 (betalingen, afsluiten en
-ledenlijst) staan in de koppeling al klaar als recht 2 en 3 (`group_web_access.level`),
-maar doen nog niets. Ze komen pas nadat een beheertelefoon met een oude stand een
-wijziging van het web niet meer kan overschrijven (rapport database, punt 2).
+Recht 3 (betalingen, afsluiten en de ledenlijst) staat in de koppeling al klaar (`group_web_access.level`),
+maar doet nog niets. De voorraad komt daarna.

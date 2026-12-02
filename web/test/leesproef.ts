@@ -18,7 +18,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { fetchEvent, fetchStamp, PAGE, type Rpc } from '../src/event';
+import { addMenuItem, editMenuItem, editPerson, fetchEvent, fetchStamp, PAGE, type Rpc } from '../src/event';
+import { itemForm, itemPatch, newItem, personForm, personPatch } from '../src/edit';
 import { buildLogLines } from '../../src/lib/log';
 import { buildLogXlsx } from '../../src/lib/log-xlsx';
 import { eventTotalCents, personItemCount, personLines, personTotalCents } from '../../src/lib/totals';
@@ -67,6 +68,8 @@ await run('023-lijst-afsluiten.sql');
 await db.exec(`grant all on all tables in schema public to authenticated; grant execute on all functions in schema public to authenticated;`);
 await run('024-web-beheer.sql');
 await run('025-web-stempel.sql');
+await run('026-geen-overschrijven.sql');
+await run('027-web-schrijven.sql');
 
 async function as(uid: string, sql: string, params: unknown[] = []) {
   await db.exec(`set role authenticated; select set_config('test.uid', '${uid}', false);`);
@@ -81,7 +84,7 @@ async function as(uid: string, sql: string, params: unknown[] = []) {
 await as(IPAD, `select public.create_group('g', 'Barploeg', 'K4P7QX')`);
 await as(IPAD, `select public.create_session('zomer', 'ZOMERX', 'Lopende rekening 2026', 'tab')`);
 await as(IPAD, `update public.sessions set group_id = 'g' where id = 'zomer'`);
-await as(IPAD, `select public.invite_web_access('g', 'dennis@voorbeeld.nl', 1)`);
+await as(IPAD, `select public.invite_web_access('g', 'dennis@voorbeeld.nl', 2)`);
 await as(DENNIS, `select public.claim_web_access()`);
 await db.exec(`
 insert into public.session_people (id, session_id, name, note, billing, guest_of, paid_cents, paid_at) values
@@ -125,7 +128,12 @@ const rpc: Rpc = async (fn, args) => {
       const r = await as(DENNIS, `select public.web_session_stamp($1) as r`, [args.p_session_id]);
       return { data: r.rows[0].r, error: null };
     }
-    throw new Error('onbekende functie ' + fn);
+    {
+      const keys = Object.keys(args);
+      const params = keys.map((k) => (typeof args[k] === 'object' && args[k] !== null ? JSON.stringify(args[k]) : args[k]));
+      const r = await as(DENNIS, `select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`, params);
+      return { data: r.rows[0].r, error: null };
+    }
   } catch (error) {
     return { data: null, error };
   }
@@ -268,6 +276,58 @@ console.log('vanzelf verversen');
     thrown = true;
   }
   check('een andere fout (geen toegang) wordt wel gemeld, niet als "niet ondersteund" behandeld', thrown);
+}
+
+console.log('aanpassen');
+{
+  const ev = await fetchEvent(rpc, 'zomer');
+  const pils = ev.menu.find((i) => i.id === 'i1')!;
+  const anne = ev.people.find((p) => p.id === 'p1')!;
+
+  // -- de patch: alleen wat veranderde
+  const same = itemPatch(pils, itemForm(pils));
+  check('niets veranderd geeft een lege patch', same.ok && Object.keys(same.patch).length === 0);
+  const price = itemPatch(pils, { ...itemForm(pils), price: '1,75' });
+  check('een prijs met komma wordt 175 cent, en alleen de prijs gaat mee', price.ok && JSON.stringify(price.patch) === '{"price_cents":175}', JSON.stringify(price));
+  const two = itemPatch(pils, { ...itemForm(pils), name: ' Pils (vat) ', ledger: '' });
+  check('een naam wordt schoongemaakt, en een lege kolom wordt null', two.ok && two.patch.name === 'Pils (vat)' && two.patch.ledger === null, JSON.stringify(two));
+  check('een prijs die geen prijs is wordt vooraf geweigerd', !itemPatch(pils, { ...itemForm(pils), price: 'abc' }).ok && !itemPatch(pils, { ...itemForm(pils), price: '-3' }).ok && !itemPatch(pils, { ...itemForm(pils), price: '5000' }).ok);
+  check('een lege of te lange naam wordt vooraf geweigerd', !itemPatch(pils, { ...itemForm(pils), name: '  ' }).ok && !itemPatch(pils, { ...itemForm(pils), name: 'x'.repeat(61) }).ok);
+  const note = personPatch(anne, { name: anne.name, note: '  Welpen ' });
+  check('een toevoeging zet of wist alleen zichzelf', note.ok && JSON.stringify(note.patch) === '{"note":"Welpen"}' && personPatch({ ...anne, note: 'x' }, { name: anne.name, note: '' }).ok);
+  const fresh = newItem({ name: 'Snoep', price: '0,50', category: 'food', ledger: 'snoep' });
+  check('een nieuw item wordt gecontroleerd', fresh.ok && fresh.cents === 50 && !newItem({ name: '', price: '1', category: 'drink', ledger: '' }).ok);
+
+  // -- echt wijzigen, via dezelfde aanroepen als de pagina
+  const before = await fetchStamp(rpc, 'zomer');
+  if (price.ok) await editMenuItem(rpc, 'zomer', 'i1', price.patch);
+  const after = await fetchEvent(rpc, 'zomer');
+  check('de nieuwe prijs staat er bij het opnieuw ophalen', after.menu.find((i) => i.id === 'i1')?.priceCents === 175);
+  const later = await fetchStamp(rpc, 'zomer');
+  check('en de stempel is anders, dus andere kijkers verversen', before.supported && later.supported && before.stamp !== later.stamp);
+
+  const oldTotal = personTotalCents(ev, 'p1');
+  check('streepjes van voor de nieuwe prijs houden hun prijs: het totaal van Anne verandert niet', personTotalCents(after, 'p1') === oldTotal, `${oldTotal} -> ${personTotalCents(after, 'p1')}`);
+
+  const id = await addMenuItem(rpc, 'zomer', { name: 'Snoep', cents: 50, category: 'food', ledger: 'snoep' });
+  check('een item toevoegen geeft een id, en het staat op het menu', (await fetchEvent(rpc, 'zomer')).menu.some((i) => i.id === id && i.name === 'Snoep'));
+
+  await editPerson(rpc, 'zomer', 'p1', { name: 'Anne de Vries-Jansen' });
+  const renamed = (await fetchEvent(rpc, 'zomer')).people.find((p) => p.id === 'p1')!;
+  check('hernoemen werkt, en haar betaling is er nog', renamed.name === 'Anne de Vries-Jansen' && renamed.paidCents === anne.paidCents && renamed.paidAt === anne.paidAt);
+
+  await editPerson(rpc, 'zomer', 'p3', { removed: true });
+  check('iemand van de lijst halen, en de streepjes blijven in het logboek', (await fetchEvent(rpc, 'zomer')).people.find((p) => p.id === 'p3')?.removedAt !== null);
+  await editPerson(rpc, 'zomer', 'p3', { removed: false });
+  check('en terugzetten', (await fetchEvent(rpc, 'zomer')).people.find((p) => p.id === 'p3')?.removedAt === null);
+
+  let refused = false;
+  try {
+    await editPerson(rpc, 'zomer', 'p1', { paid_cents: 99999 });
+  } catch {
+    refused = true;
+  }
+  check('een betaling wijzigen via het web wordt door de server geweigerd', refused);
 }
 
 console.log(`\n${passed} gelukt, ${failed} mislukt`);

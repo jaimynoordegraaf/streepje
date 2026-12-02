@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { errorText, loadEvent, loadStamp, type WebGroup, type WebSession } from './api';
 import { download, slugify } from './download';
+import { MenuEditor, PeopleEditor } from './Editors';
 import { formatDate } from '../../src/lib/csv';
 import { buildLogLines, type LogLine } from '../../src/lib/log';
 import { buildLogXlsx } from '../../src/lib/log-xlsx';
@@ -26,7 +27,7 @@ import {
 import { buildTreasurerCsv, periodsInEvent, wholeEventPeriod } from '../../src/lib/treasurer';
 import type { AppEvent, Person } from '../../src/lib/types';
 
-type Tab = 'totals' | 'log' | 'export';
+type Tab = 'totals' | 'log' | 'export' | 'menu' | 'people';
 
 /** Een klok die elke halve minuut ververst, voor "bijgewerkt x minuten geleden". */
 function useNow(everyMs: number): number {
@@ -150,6 +151,8 @@ export function ListView({
   }, [autoOn, check, loadedAt, load]);
 
   const title = session.name || 'Lopende rekening';
+  // Recht 2 of hoger: het menu en de namen aanpassen. De server controleert het nog eens.
+  const mayEdit = group.level >= 2;
   const minutes = loadedAt === null ? 0 : Math.floor((now - loadedAt) / 60_000);
 
   return (
@@ -164,6 +167,7 @@ export function ListView({
       <div className="pills">
         <span className={session.closed ? 'pill' : 'pill good'}>{session.closed ? 'Afgesloten' : 'Open'}</span>
         <span className="pill">{session.kind === 'tab' ? 'Lopende rekening' : 'Evenement'}</span>
+        {mayEdit ? <span className="pill tint">Mag menu en namen aanpassen</span> : null}
       </div>
 
       {failed ? (
@@ -204,6 +208,12 @@ export function ListView({
                     ['totals', 'Totalen'],
                     ['log', 'Logboek'],
                     ['export', 'Export'],
+                    ...(mayEdit
+                      ? ([
+                          ['menu', 'Menu en prijzen'],
+                          ['people', session.kind === 'tab' ? 'Leden' : 'Personen'],
+                        ] as [Tab, string][])
+                      : []),
                   ] as [Tab, string][]
                 ).map(([key, label]) => (
                   <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>
@@ -215,6 +225,10 @@ export function ListView({
                 <Totals event={event} onPick={setPersonId} />
               ) : tab === 'log' ? (
                 <Log event={event} />
+              ) : tab === 'menu' && mayEdit ? (
+                <MenuEditor event={event} sessionId={session.id} onChanged={() => load(false)} />
+              ) : tab === 'people' && mayEdit ? (
+                <PeopleEditor event={event} sessionId={session.id} onChanged={() => load(false)} />
               ) : (
                 <Export event={event} />
               )}

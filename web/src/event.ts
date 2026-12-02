@@ -41,6 +41,38 @@ export async function fetchStamp(rpc: Rpc, sessionId: string): Promise<Stamp> {
   return { supported: true, stamp: JSON.stringify(result.data) };
 }
 
+/** Een fout van de server, of niets. */
+function check(result: { error: unknown }): void {
+  if (result.error) throw result.error;
+}
+
+/** Een item van het menu wijzigen: alleen wat in de patch staat (supabase/027-web-schrijven.sql). */
+export async function editMenuItem(rpc: Rpc, sessionId: string, itemId: string, patch: Record<string, unknown>): Promise<void> {
+  check(await rpc('web_edit_menu_item', { p_session_id: sessionId, p_item_id: itemId, p_patch: patch }));
+}
+
+/** Een item toevoegen. Geeft het id terug. */
+export async function addMenuItem(
+  rpc: Rpc,
+  sessionId: string,
+  item: { name: string; cents: number; category: 'drink' | 'food'; ledger: string | null }
+): Promise<string> {
+  const result = await rpc('web_add_menu_item', {
+    p_session_id: sessionId,
+    p_name: item.name,
+    p_price_cents: item.cents,
+    p_category: item.category,
+    p_ledger: item.ledger,
+  });
+  check(result);
+  return String(result.data);
+}
+
+/** Een persoon wijzigen: naam, toevoeging, of van de lijst halen en terugzetten. */
+export async function editPerson(rpc: Rpc, sessionId: string, personId: string, patch: Record<string, unknown>): Promise<void> {
+  check(await rpc('web_edit_person', { p_session_id: sessionId, p_person_id: personId, p_patch: patch }));
+}
+
 /** Zo veel turven per keer. De server begrenst op 2000; 1000 is ruim onder de rijgrens van de API. */
 export const PAGE = 1000;
 /** Een rem op het aantal stukken, voor het geval de server steeds hetzelfde terugstuurt. */
