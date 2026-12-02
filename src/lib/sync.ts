@@ -528,6 +528,47 @@ export async function removeGroupAdmin(groupId: string, userId: string): Promise
   if (error) throw error;
 }
 
+// ------------------------------------------------- beheer op het web (024) ----
+
+/** Een e-mailadres dat aan de groep gekoppeld is voor de beheerpagina op het web. */
+export type WebAccess = {
+  email: string;
+  /** 1: kijken en exporteren. 2 en 3 zijn voor latere fasen. */
+  level: number;
+  /** Is er al mee ingelogd op de webpagina. */
+  claimed: boolean;
+};
+
+/** Wie er aan de groep gekoppeld is. Alleen een groepsbeheerder krijgt antwoord. */
+export async function fetchWebAccess(groupId: string): Promise<WebAccess[]> {
+  await ensureSignedIn();
+  const { data, error } = await client().rpc('list_web_access', { p_group_id: groupId });
+  if (error) throw error;
+  return ((data ?? []) as { email: string; level: number; claimed: boolean }[]).map((row) => ({
+    email: row.email,
+    level: row.level,
+    claimed: row.claimed,
+  }));
+}
+
+/** Een e-mailadres koppelen. De app stuurt zelf geen mail: de inlogmail komt van de webpagina. */
+export async function inviteWebAccess(groupId: string, email: string, level = 1): Promise<void> {
+  await ensureSignedIn();
+  const { error } = await client().rpc('invite_web_access', {
+    p_group_id: groupId,
+    p_email: email,
+    p_level: level,
+  });
+  if (error) throw error;
+}
+
+/** Een e-mailadres ontkoppelen. Het werkt meteen: de webpagina ziet daarna niets meer. */
+export async function revokeWebAccess(groupId: string, email: string): Promise<void> {
+  await ensureSignedIn();
+  const { error } = await client().rpc('revoke_web_access', { p_group_id: groupId, p_email: email });
+  if (error) throw error;
+}
+
 /** Het eigen id van dit toestel op de server, om "dit toestel" aan te wijzen. */
 export const myUserId = (): Promise<string> => ensureSignedIn();
 

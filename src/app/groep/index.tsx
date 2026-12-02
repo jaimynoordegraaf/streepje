@@ -133,6 +133,7 @@ export default function GroupScreen() {
   const setShare = useStore((state) => state.setShare);
   const bottomInset = useBottomInset();
   const pin = useGroupPinGate('Groepsbeheerders');
+  const webPin = useGroupPinGate('Beheer op het web');
 
   const [makingGroup, setMakingGroup] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -409,6 +410,23 @@ export default function GroupScreen() {
               </Text>
             </View>
 
+            {amAdmin ? (
+              <View style={{ gap: space.sm }}>
+                <SectionTitle>Op het web</SectionTitle>
+                <Box>
+                  <Row
+                    title="Beheer op het web"
+                    line="Een e-mailadres koppelen voor de beheerpagina"
+                    onPress={() =>
+                      // Het venster van de code sluit eerst; pas daarna het scherm
+                      // openen, anders blijft het op iOS soms hangen.
+                      webPin.gate(() => whenAlertClosed(() => router.push('/groep/web')))
+                    }
+                  />
+                </Box>
+              </View>
+            ) : null}
+
             <View style={{ gap: space.sm }}>
               <SectionTitle>Lijsten van de groep</SectionTitle>
               {groupHere.length + remoteOnly.length === 0 ? (
@@ -561,6 +579,7 @@ export default function GroupScreen() {
       />
 
       {pin.modal}
+      {webPin.modal}
     </Screen>
   );
 }
