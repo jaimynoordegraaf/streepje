@@ -88,7 +88,9 @@ export function buildBackup(
       display: state.display,
       events: state.events
         .filter((event) => !event.demo)
-        .map((event) => ({ ...event, correctionPin: null })),
+        // De basis voor het samenvoegen (details-sync.ts) hoort bij dit toestel
+        // en dit moment; een ander toestel leest de server zelf.
+        .map((event) => ({ ...event, correctionPin: null, syncBase: undefined, detailsInFlight: undefined })),
       defaultMenu: state.defaultMenu,
       defaultPeople: state.defaultPeople,
       sections: state.sections,
@@ -231,6 +233,11 @@ function arriving(event: AppEvent): AppEvent {
     ...event,
     correctionPin: null,
     demo: undefined,
+    // Ook uit een ouder bestand: zonder basis leest de lijst eerst de server, en
+    // geldt de vaste regel (details-sync.ts). Een oud bestand haalt zo geen
+    // nieuwere betaling weg.
+    syncBase: undefined,
+    detailsInFlight: undefined,
     // Op de server is dit toestel (nog) geen deelnemer. Eerst weer deelnemen, en
     // beheerder alleen als de server dat zegt: het toestel dat het bestand maakte
     // kan een ander zijn.

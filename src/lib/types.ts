@@ -7,6 +7,8 @@
  * 0.30000000000000004). With integers the totals are always exact.
  */
 
+import type { DetailsBase, DetailsOp } from './details-sync';
+
 export type Category = 'drink' | 'food';
 
 /** One thing that can be ordered, e.g. "Beer" at 250 cents. */
@@ -302,6 +304,14 @@ export type AppEvent = {
   groupPending?: boolean;
   /** Null while the event lives only on this phone. */
   share: ShareInfo | null;
+  /**
+   * Wat de server het laatst zei over naam, mensen en menu (zie details-sync.ts).
+   * Leeg tot de lijst op dit toestel voor het eerst van de server gelezen is.
+   * Gaat niet mee in een bewaarbestand.
+   */
+  syncBase?: DetailsBase;
+  /** Een verzending van naam, mensen of menu die de server nog niet bevestigde. */
+  detailsInFlight?: DetailsOp;
   /**
    * Guards removing a turf. Null until the host sets one, at which point the
    * app asks for it on the first attempted correction.

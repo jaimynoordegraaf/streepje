@@ -219,7 +219,7 @@ export default function GroupListScreen() {
       await sendClosed(event.id).catch(() => {});
       try {
         const fresh = await fetchSession(event.id);
-        pullRemote(event.id, fresh, isAdminDevice(event));
+        pullRemote(event.id, fresh);
       } catch (error) {
         if (error instanceof SessionGoneError) {
           setRemote(null);
@@ -233,11 +233,7 @@ export default function GroupListScreen() {
         'Bijgewerkt',
         `${added === 0 ? 'Geen nieuwe turven.' : added === 1 ? '1 nieuwe turf.' : `${added} nieuwe turven.`}${
           rows.length > 0 ? ` ${rows.length} wachtende turven van dit toestel zijn verstuurd.` : ''
-        } ${
-          isAdminDevice(event)
-            ? 'Namen, prijzen en betalingen van dit toestel zijn blijven staan: dit is een beheertelefoon.'
-            : 'Namen, prijzen en betalingen zijn alleen opgehaald, niet verstuurd.'
-        }`
+        } Namen, prijzen en betalingen zijn opgehaald. Wat op dit toestel nog niet verstuurd was, is blijven staan.`
       );
     });
 

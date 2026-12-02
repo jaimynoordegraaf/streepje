@@ -12,6 +12,13 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 import type { RestoreResult } from './backup';
+import {
+  nextDetailsOp,
+  rebaseDetails,
+  settleDetails,
+  type DetailsOp,
+  type DetailsResult,
+} from './details-sync';
 import { guessLedger } from './ledger';
 import { nameKey } from './names';
 import { isAdminDevice } from './pin';
@@ -367,16 +374,12 @@ type StoreState = {
   /**
    * De stand van de server op dit toestel zetten, zonder iets terug te sturen.
    *
-   * Voor "Bijwerken". Turven worden alleen aangevuld. Wat er met namen, menu en
-   * betalingen gebeurt hangt af van `keepLocal`:
-   *
-   * - Een gewoon lid (`keepLocal` false): wat de server heeft gaat over dit
-   *   toestel heen; wat alleen hier staat blijft staan.
-   * - Een beheertelefoon (`keepLocal` true): wat hier staat wint, de server
-   *   vult alleen aan wat hier ontbreekt. Een beheertelefoon legt betalingen,
-   *   namen en prijzen vast, op de bar-iPad vaak offline. Zou de server winnen,
-   *   dan haalde één tik op Bijwerken een betaling weg die nog niet verstuurd
-   *   was. Dat versturen doet de lijst zelf (use-sync.ts), zodra hij open is.
+   * Voor "Bijwerken". Turven worden alleen aangevuld. Namen, menu en betalingen
+   * komen van de server, behalve wat op dit toestel veranderd is en nog niet
+   * verstuurd: dat blijft staan (details-sync.ts). Een beheertelefoon legt
+   * betalingen vast, op de bar-iPad vaak offline; één tik op Bijwerken haalt
+   * zo'n betaling niet weg. Versturen doet de lijst zelf (use-sync.ts), zodra
+   * hij open is.
    */
   pullRemote: (
     eventId: string,
@@ -387,8 +390,7 @@ type StoreState = {
       people: Person[];
       menu: MenuItem[];
       entries: OrderEntry[];
-    },
-    keepLocal: boolean
+    }
   ) => void;
   setShare: (eventId: string, share: ShareInfo | null) => void;
   /** Remember what the server last said about this phone being an admin. */
@@ -399,8 +401,13 @@ type StoreState = {
   adoptRemoteEvent: (event: AppEvent) => void;
   /** Fold in rows the server has that this device does not. */
   mergeRemoteEntries: (eventId: string, entries: OrderEntry[]) => void;
-  /** Replace the parts that are edited rather than appended. */
-  mergeRemoteDetails: (
+  /**
+   * Naam, mensen en menu van de server overnemen, met daarop wat hier nog niet
+   * verstuurd is (details-sync.ts). Ook open/dicht en de groep. Geeft false als
+   * het samenvoegen moest wachten omdat er nog een verzending onderweg is: dan
+   * na die verzending opnieuw ophalen.
+   */
+  applyRemoteDetails: (
     eventId: string,
     details: {
       name: string;
@@ -410,7 +417,15 @@ type StoreState = {
       /** Alleen gelezen: koppelen aan een groep gebeurt op de server. */
       groupId?: string | null;
     }
-  ) => void;
+  ) => boolean;
+  /**
+   * De verzending van naam, mensen en menu die nu moet: de vorige als die nog
+   * niet bevestigd is, anders een nieuwe met wat hier veranderd is. Wordt
+   * bewaard tot `settleDetailsPush`. Null als er niets te versturen is.
+   */
+  beginDetailsPush: (eventId: string) => DetailsOp | null;
+  /** De server nam de verzending aan; wat terugkwam wordt de basis. */
+  settleDetailsPush: (eventId: string, op: DetailsOp, result: DetailsResult) => void;
   /** Is deze lijst dicht, laat dat dan nog (eens) naar de server gaan. */
   resendClosed: (eventId: string) => void;
   /** Open of dicht zoals de server het zegt, tenzij dit toestel zelf nog iets te sturen heeft. */
@@ -1233,40 +1248,23 @@ export const useStore = create<StoreState>()(
       setGroupPending: (eventId, groupPending) =>
         set({ events: mapEvent(get().events, eventId, (event) => ({ ...event, groupPending })) }),
 
-      pullRemote: (eventId, remote, keepLocal) => {
-        const event = get().events.find((candidate) => candidate.id === eventId);
-        if (!event) return;
-        /** `first` wint bij een gelijk id; uit `second` komt alleen wat ontbreekt. */
-        const byId = <T extends { id: string }>(first: T[], second: T[]): T[] => {
-          const seen = new Set(first.map((row) => row.id));
-          return [...first, ...second.filter((row) => !seen.has(row.id))];
-        };
-        get().mergeRemoteDetails(
-          eventId,
-          keepLocal
-            ? {
-                name: event.name,
-                // Open of dicht volgt de server, tenzij hier nog iets wacht;
-                // dat regelt mergeRemoteDetails.
-                closed: remote.closed,
-                groupId: remote.groupId,
-                people: byId(event.people, remote.people),
-                menu: byId(event.menu, remote.menu),
-              }
-            : {
-                name: remote.name,
-                closed: remote.closed,
-                groupId: remote.groupId,
-                people: byId(remote.people, event.people),
-                menu: byId(remote.menu, event.menu),
-              }
-        );
+      pullRemote: (eventId, remote) => {
+        if (!get().events.some((candidate) => candidate.id === eventId)) return;
+        get().applyRemoteDetails(eventId, remote);
         get().mergeRemoteEntries(eventId, remote.entries);
         get().noteSynced(eventId);
       },
 
+      // Een andere (of geen) gedeelde kopie: wat de vorige zei, geldt niet meer.
       setShare: (eventId, share) =>
-        set({ events: mapEvent(get().events, eventId, (event) => ({ ...event, share })) }),
+        set({
+          events: mapEvent(get().events, eventId, (event) => ({
+            ...event,
+            share,
+            syncBase: undefined,
+            detailsInFlight: undefined,
+          })),
+        }),
 
       setShareRole: (eventId, role) => {
         const event = get().events.find((candidate) => candidate.id === eventId);
@@ -1319,16 +1317,59 @@ export const useStore = create<StoreState>()(
           }),
         }),
 
-      mergeRemoteDetails: (eventId, details) =>
+      applyRemoteDetails: (eventId, details) => {
+        let applied = true;
         set({
-          events: mapEvent(get().events, eventId, (event) => ({
-            ...event,
-            name: details.name,
-            closed: event.closedPending ? event.closed : details.closed,
-            groupId: details.groupId ?? event.groupId ?? null,
-            people: details.people,
-            menu: details.menu,
-          })),
+          events: mapEvent(get().events, eventId, (event) => {
+            const closedAndGroup = {
+              closed: event.closedPending ? event.closed : details.closed,
+              groupId: details.groupId ?? event.groupId ?? null,
+            };
+            const rebased = rebaseDetails(event, details);
+            if (!rebased) {
+              applied = false;
+              return { ...event, ...closedAndGroup };
+            }
+            return {
+              ...event,
+              ...closedAndGroup,
+              name: rebased.name,
+              people: rebased.people,
+              menu: rebased.menu,
+              syncBase: rebased.base,
+            };
+          }),
+        });
+        return applied;
+      },
+
+      beginDetailsPush: (eventId) => {
+        const event = get().events.find((candidate) => candidate.id === eventId);
+        if (!event) return null;
+        const op = nextDetailsOp(event, newId);
+        if (op && op !== event.detailsInFlight) {
+          set({
+            events: mapEvent(get().events, eventId, (current) => ({ ...current, detailsInFlight: op })),
+          });
+        }
+        return op;
+      },
+
+      settleDetailsPush: (eventId, op, result) =>
+        set({
+          events: mapEvent(get().events, eventId, (event) => {
+            // Al afgehandeld, of de lijst is intussen anders gedeeld.
+            if (event.detailsInFlight?.op !== op.op) return event;
+            const settled = settleDetails(event, op, result);
+            return {
+              ...event,
+              name: settled.name,
+              people: settled.people,
+              menu: settled.menu,
+              syncBase: settled.base,
+              detailsInFlight: undefined,
+            };
+          }),
         }),
 
       resendClosed: (eventId) =>

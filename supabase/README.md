@@ -61,6 +61,11 @@ other group admins. Its test is `node supabase/test/groep-beheer.mjs`.
 `023-lijst-afsluiten.sql` lets a season tab be closed, and makes reopening any
 list go through `reopen_session`. Run it before the app that closes lists reaches
 the phones. Its test is `node supabase/test/lijst-afsluiten.mjs`.
+`026-geen-overschrijven.sql` merges edits to people and the menu per field, so a
+phone with an old copy can no longer undo a payment made on another phone. Run it
+before the app that sends `base` reaches the phones: without the column, that app
+cannot save any edit to people or the menu. Its test is
+`node supabase/test/geen-overschrijven.mjs`.
 
 To check for group admins who left the group before 022 (they kept write access
 to the member list), paste this read-only query:
@@ -97,9 +102,12 @@ to the database.
 phones logging at the same moment both succeed. Entries can only be inserted,
 never edited or deleted, so an order cannot silently disappear.
 
-**Names, prices and paid status are last-edit-wins.** If two people rename the
-same person at the same second, one edit wins. This is fine in practice, since
-that setup happens before the event rather than during it.
+**Names, prices and payments are merged per field (026).** A phone sends only
+the rows it changed, together with the server state it started from. What it did
+not change stays as the server has it, and payments add up: two phones that both
+took money while offline both count. If two phones change the same field, the
+last one wins. An app from before 026 sends no base; then a payment only changes
+if it is newer, and a removed person stays removed.
 
 **Offline is normal, not an error.** A phone that loses signal keeps logging;
 the orders queue on the device and are sent when the connection returns. The

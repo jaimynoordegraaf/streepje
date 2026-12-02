@@ -12,6 +12,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 
 import { flushLeftovers } from '@/lib/closing';
+import { baseFrom } from '@/lib/details-sync';
 import { newJoinCode, useStore } from '@/lib/store';
 import { isSyncConfigured } from '@/lib/supabase';
 import {
@@ -51,6 +52,8 @@ export async function fetchIntoDevice(listing: GroupSession): Promise<void> {
     // De rol wordt bij de eerste synchronisatie door de server bevestigd.
     share: { joinCode: listing.joinCode, role: 'member', lastSyncedAt: Date.now() },
     correctionPin: null,
+    // Wat hier staat is precies wat de server net zei.
+    syncBase: baseFrom(remote),
   });
 }
 

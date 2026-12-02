@@ -475,6 +475,10 @@ create trigger session_items_guard
   before insert or update or delete on public.session_items
   for each row execute function public.guard_menu();
 
+-- 026-geen-overschrijven.sql replaces guard_menu above and guard_people below
+-- with versions that merge per field. Run it after this file (it needs
+-- roster_id from 019).
+--
 -- People: anyone who joined may add someone and rename them. Only an admin may
 -- record a payment, take someone off the list or put them back. Changes to
 -- those from anyone else are ignored, for the same reason as the menu.

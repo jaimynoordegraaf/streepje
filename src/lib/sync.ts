@@ -7,14 +7,14 @@
  * just "add the rows I do not have yet" -- there is no conflict to resolve.
  *
  * People, the menu and the event name are different: those get edited rather
- * than appended, so the last edit wins. That is fine in practice, because they
- * are set up once before the event rather than changed by several people at
- * the same moment.
+ * than appended. Only what changed on this phone goes out, with the server
+ * state it was based on, and the database merges per field (026). See
+ * details-sync.ts.
  */
 
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
-import { isAdminDevice } from './pin';
+import type { DetailsOp, DetailsResult } from './details-sync';
 import { isSettled } from './totals';
 
 import type {
@@ -105,10 +105,25 @@ const fromPerson = (sessionId: string, person: Person, settled: boolean): Person
   member_id: person.memberId,
   billing: person.billing,
   guest_of: person.guestOf,
-  // Alleen meesturen als er iets te melden is. Zo blijft een lijst synchroniseren
-  // op een database waar 019 nog niet gedraaid is, zolang niemand de ledenlijst gebruikt.
-  ...(person.rosterId ? { roster_id: person.rosterId } : {}),
+  // Altijd meesturen, ook leeg (019 staat live). Bij samenvoegen (026) telt een
+  // veld dat ontbreekt als veranderd, en een upsert vult het dan met null.
+  roster_id: person.rosterId ?? null,
 });
+
+/**
+ * De basis die met een rij meegaat (026): de rij zoals de server hem gaf, en de
+ * id van de verzending. `paid` gaat niet mee: dat rekent elk toestel zelf uit.
+ */
+const personBase = (op: string, base: Person | null) => {
+  if (!base) return { op };
+  const { id, session_id, paid, ...rest } = fromPerson('', base, false);
+  return { ...rest, op };
+};
+const itemBase = (op: string, base: MenuItem | null) => {
+  if (!base) return { op };
+  const { id, session_id, ...rest } = fromItem('', base);
+  return { ...rest, op };
+};
 
 const toItem = (row: ItemRow): MenuItem => ({
   id: row.id,
@@ -225,7 +240,7 @@ export async function hostSession(
         );
       }
 
-      await pushDetails(event);
+      await pushAllDetails(event);
       const refusedEntryIds = await pushEntries(event.id, event.entries);
       return { joinCode: data.join_code as string, refusedEntryIds };
     }
@@ -233,7 +248,7 @@ export async function hostSession(
     throw error;
   }
 
-  await pushDetails(event);
+  await pushAllDetails(event);
   const refusedEntryIds = await pushEntries(event.id, event.entries);
   return { joinCode, refusedEntryIds };
 }
@@ -766,17 +781,16 @@ export async function pushEntries(sessionId: string, entries: OrderEntry[]): Pro
   return refused;
 }
 
-/** Send the parts that are edited rather than appended. */
-export async function pushDetails(event: AppEvent): Promise<void> {
+/**
+ * Een lijst voor het eerst op de server zetten: alles, zonder basis.
+ *
+ * Alleen bij delen (hostSession). Staat de lijst er al, dan geldt de regel van
+ * 026 voor een verzending zonder basis: een betaling of weghalen op de server
+ * die nieuwer is, blijft staan. De basis komt bij de eerste keer lezen.
+ * `closed` gaat hier niet mee (zie `pushClosed`).
+ */
+async function pushAllDetails(event: AppEvent): Promise<void> {
   const db = client();
-  // Only an admin's menu is accepted; the server quietly ignores anyone else's.
-  // Not sending it at all saves the round trip, and keeps a member's stale copy
-  // from ever looking like an attempt to change prices.
-  const sendMenu = isAdminDevice(event);
-
-  // `closed` gaat hier met opzet niet mee: een toestel met een oude stand zou
-  // anders met elke wijziging ook zijn oude "open of dicht" opdringen. Dat gaat
-  // apart, alleen als het op dit toestel is omgezet (zie `pushClosed`).
   const results = await Promise.all([
     db.from('sessions').update({ name: event.name }).eq('id', event.id),
     event.people.length
@@ -784,13 +798,59 @@ export async function pushDetails(event: AppEvent): Promise<void> {
           .from('session_people')
           .upsert(event.people.map((p) => fromPerson(event.id, p, isSettled(event, p))))
       : Promise.resolve({ error: null }),
-    sendMenu && event.menu.length
+    event.menu.length
       ? db.from('session_items').upsert(event.menu.map((i) => fromItem(event.id, i)))
       : Promise.resolve({ error: null }),
   ]);
-
   const failure = results.find((result) => result.error)?.error;
   if (failure) throw failure;
+}
+
+/**
+ * Eén verzending van naam, mensen en menu (zie details-sync.ts), en de rijen
+ * zoals de server ze daarna heeft.
+ *
+ * Alleen wat op dit toestel veranderd is, met per rij de basis waarop het
+ * gemaakt is. De database voegt samen (026): een betaling van een ander toestel
+ * blijft staan, en dezelfde verzending twee keer telt één keer. Wat de server
+ * niet aanneemt (een gewoon lid dat een prijs of betaling wijzigt) komt terug
+ * zoals het op de server staat, of komt niet terug.
+ */
+export async function pushDetails(event: AppEvent, op: DetailsOp): Promise<DetailsResult> {
+  const db = client();
+
+  const [named, people, items] = await Promise.all([
+    op.name !== undefined
+      ? db.from('sessions').update({ name: op.name }).eq('id', event.id).select('name')
+      : Promise.resolve({ data: null, error: null }),
+    op.people.length
+      ? db
+          .from('session_people')
+          .upsert(
+            op.people.map(({ row, base }) => ({
+              ...fromPerson(event.id, row, isSettled(event, row)),
+              base: personBase(op.op, base),
+            }))
+          )
+          .select('*')
+      : Promise.resolve({ data: [], error: null }),
+    op.menu.length
+      ? db
+          .from('session_items')
+          .upsert(op.menu.map(({ row, base }) => ({ ...fromItem(event.id, row), base: itemBase(op.op, base) })))
+          .select('*')
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  const failure = named.error ?? people.error ?? items.error;
+  if (failure) throw failure;
+
+  const nameRows = (named.data ?? []) as { name: string }[];
+  return {
+    ...(op.name !== undefined && nameRows[0] ? { name: nameRows[0].name } : {}),
+    people: ((people.data ?? []) as PersonRow[]).map(toPerson),
+    menu: ((items.data ?? []) as ItemRow[]).map(toItem),
+  };
 }
 
 /**

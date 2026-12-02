@@ -9,8 +9,10 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { flushLeftovers, sendClosed } from './closing';
+import { detailsWorkKey } from './details-sync';
 import { useStore } from './store';
 import { ensureSignedIn, isSyncConfigured } from './supabase';
 import {
@@ -21,6 +23,7 @@ import {
   pushDetails,
   pushEntries,
   SessionGoneError,
+  type RemoteSession,
   setMemberName,
   subscribeToSession,
 } from './sync';
@@ -45,8 +48,8 @@ function isGone(error: unknown): boolean {
 export type SyncStatus = 'off' | 'connecting' | 'live' | 'offline' | 'gone';
 
 export function useEventSync(event: AppEvent | undefined) {
+  const applyRemoteDetails = useStore((state) => state.applyRemoteDetails);
   const mergeRemoteEntries = useStore((state) => state.mergeRemoteEntries);
-  const mergeRemoteDetails = useStore((state) => state.mergeRemoteDetails);
   const mergeRemoteClosed = useStore((state) => state.mergeRemoteClosed);
   const markEntriesSynced = useStore((state) => state.markEntriesSynced);
   const dropEntries = useStore((state) => state.dropEntries);
@@ -56,18 +59,6 @@ export function useEventSync(event: AppEvent | undefined) {
 
   const [status, setStatus] = useState<SyncStatus>('off');
   const [attempt, setAttempt] = useState(0);
-
-  /**
-   * The version of people, menu and name that the server is known to have.
-   *
-   * Orders can be queued and replayed because they only ever get added. Edits
-   * cannot: pushing them is the one chance to save them. Remembering what was
-   * last accepted gives two things -- something to retry when the connection
-   * returns, and a way to know that the local copy is ahead of the server, so
-   * an incoming update must not be allowed to overwrite it.
-   */
-  const pushedSignature = useRef<string | null>(null);
-  const localSignature = useRef('');
   const [detailsPending, setDetailsPending] = useState(false);
 
   const eventId = event?.id;
@@ -75,24 +66,18 @@ export function useEventSync(event: AppEvent | undefined) {
   const pending = event?.unsyncedEntryIds.length ?? 0;
 
   /**
-   * Changing any of this means the shared copy needs updating. Open or closed is
-   * not part of it: that travels on its own, below.
+   * Wat er aan naam, mensen en menu te versturen is, als kort kenmerk. Leeg als
+   * er niets is, en ook zolang de server nog niet gelezen is: eerst lezen, dan
+   * sturen (details-sync.ts). Open of dicht hoort er niet bij: dat gaat apart.
    */
-  const detailsSignature = useMemo(
-    () =>
-      event
-        ? JSON.stringify({
-            name: event.name,
-            people: event.people,
-            menu: event.menu,
-          })
-        : '',
-    [event]
-  );
+  const detailsWork = useMemo(() => (event ? detailsWorkKey(event) : ''), [event]);
 
-  localSignature.current = detailsSignature;
-  /** True while this phone holds an edit the server has not accepted. */
-  const localIsAhead = () => pushedSignature.current !== localSignature.current;
+  /** Opnieuw ophalen en samenvoegen. Gezet zolang de verbinding er is. */
+  const refreshRef = useRef<(() => void) | null>(null);
+  /** Er kwam iets binnen terwijl een verzending onderweg was: daarna nog eens ophalen. */
+  const refetchAfterPush = useRef(false);
+  const pushing = useRef(false);
+  const [pushTick, setPushTick] = useState(0);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
@@ -117,6 +102,29 @@ export function useEventSync(event: AppEvent | undefined) {
         });
     };
 
+    /**
+     * De stand van de server overnemen. Turven worden altijd aangevuld. Naam,
+     * mensen en menu komen van de server, met daarop wat hier nog niet verstuurd
+     * is; is er een verzending onderweg, dan wacht dat tot erna.
+     */
+    const apply = (remote: RemoteSession) => {
+      mergeRemoteClosed(eventId, remote.closed);
+      if (!applyRemoteDetails(eventId, remote)) refetchAfterPush.current = true;
+      mergeRemoteEntries(eventId, remote.entries);
+    };
+
+    const refresh = () => {
+      fetchSession(eventId)
+        .then((fresh) => {
+          if (cancelled) return;
+          apply(fresh);
+          noteSynced(eventId);
+        })
+        .catch((error) => {
+          if (!cancelled) setStatus(isGone(error) ? 'gone' : 'offline');
+        });
+    };
+
     const start = async () => {
       setStatus('connecting');
       try {
@@ -135,15 +143,11 @@ export function useEventSync(event: AppEvent | undefined) {
           clearRejoin(eventId);
         }
 
+        // Eerst lezen. Pas daarna kan er iets weg (zie detailsWork): zo stuurt
+        // een toestel dat lang dicht was nooit zijn oude stand.
         const remote = await fetchSession(eventId);
         if (cancelled) return;
-
-        // Entries are safe to merge always: they are only ever added to.
-        // Details are not, so an unsaved local edit wins until it is pushed.
-        // Open or closed follows the server, unless it was changed on this phone.
-        mergeRemoteClosed(eventId, remote.closed);
-        if (!localIsAhead()) mergeRemoteDetails(eventId, remote);
-        mergeRemoteEntries(eventId, remote.entries);
+        apply(remote);
         noteSynced(eventId);
         refreshRole();
 
@@ -151,20 +155,10 @@ export function useEventSync(event: AppEvent | undefined) {
           onEntry: (entry) => mergeRemoteEntries(eventId, [entry]),
           // Someone may have made this phone an admin, or stopped it being one.
           onMembersChanged: refreshRole,
-          onDetailsChanged: () => {
-            fetchSession(eventId)
-              .then((fresh) => {
-                if (cancelled) return;
-                mergeRemoteClosed(eventId, fresh.closed);
-                if (!localIsAhead()) mergeRemoteDetails(eventId, fresh);
-                mergeRemoteEntries(eventId, fresh.entries);
-              })
-              .catch((error) => {
-                if (!cancelled) setStatus(error instanceof SessionGoneError ? 'gone' : 'offline');
-              });
-          },
+          onDetailsChanged: refresh,
         });
 
+        refreshRef.current = refresh;
         if (!cancelled) setStatus('live');
       } catch (error) {
         if (!cancelled) setStatus(isGone(error) ? 'gone' : 'offline');
@@ -174,19 +168,32 @@ export function useEventSync(event: AppEvent | undefined) {
     start();
     return () => {
       cancelled = true;
+      refreshRef.current = null;
       unsubscribe?.();
     };
   }, [
     shared,
     eventId,
     attempt,
+    applyRemoteDetails,
     mergeRemoteClosed,
-    mergeRemoteDetails,
     mergeRemoteEntries,
     noteSynced,
     setShareRole,
     clearRejoin,
   ]);
+
+  // Terug uit de achtergrond: wat er intussen op andere toestellen gebeurde,
+  // kwam niet binnen. Opnieuw ophalen; offline probeert het zelf al opnieuw.
+  useEffect(() => {
+    if (!shared || !eventId) return;
+    let previous = AppState.currentState;
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (previous === 'background' && next === 'active') refreshRef.current?.();
+      previous = next;
+    });
+    return () => subscription.remove();
+  }, [shared, eventId]);
 
   // Afsluiten of heropenen dat op dit toestel is gedaan. Lukt het niet, dan na
   // een poosje opnieuw; de rest van de synchronisatie wacht er niet op.
@@ -244,34 +251,39 @@ export function useEventSync(event: AppEvent | undefined) {
     };
   }, [status, pending, event, markEntriesSynced, dropEntries, noteSynced]);
 
-  // Send edits to people, the menu and the event name.
+  // Wijzigingen aan naam, mensen en menu versturen: één verzending tegelijk.
+  // Een verzending blijft bewaard tot de server hem aannam. Mislukt hij, dan
+  // gaat precies dezelfde opnieuw, en de server telt hem geen twee keer (026).
   useEffect(() => {
-    if (status !== 'live' || !event) return;
-    if (pushedSignature.current === detailsSignature) return;
+    if (status !== 'live' || !eventId || !detailsWork || pushing.current) return;
+    const store = useStore.getState();
+    const op = store.beginDetailsPush(eventId);
+    const current = useStore.getState().events.find((candidate) => candidate.id === eventId);
+    if (!op || !current) return;
 
-    let cancelled = false;
-    pushDetails(event)
-      .then(() => {
-        if (cancelled) return;
-        pushedSignature.current = detailsSignature;
+    pushing.current = true;
+    pushDetails(current, op)
+      .then((result) => {
+        useStore.getState().settleDetailsPush(eventId, op, result);
         setDetailsPending(false);
-        noteSynced(event.id);
+        noteSynced(eventId);
+        if (refetchAfterPush.current) {
+          refetchAfterPush.current = false;
+          refreshRef.current?.();
+        }
       })
       .catch(() => {
-        if (cancelled) return;
-        // Left unpushed on purpose. Because status is a dependency, coming
-        // back to 'live' runs this again and the edit goes out then.
+        // Blijft bewaard. Weer 'live' na de volgende poging stuurt hem opnieuw.
         setDetailsPending(true);
         setStatus('offline');
+      })
+      .finally(() => {
+        pushing.current = false;
+        setPushTick((value) => value + 1);
       });
-
-    return () => {
-      cancelled = true;
-    };
-    // Keyed on the signature rather than the event object, so this fires when
-    // the content changes and not on every unrelated re-render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, detailsSignature]);
+    // Not cancelled on re-render: the answer must still be settled, or the
+    // same edit would go out again on top of itself.
+  }, [status, eventId, detailsWork, pushTick, noteSynced]);
 
   // While offline, try again every 15 seconds.
   useEffect(() => {
