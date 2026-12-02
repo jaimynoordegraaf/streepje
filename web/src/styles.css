@@ -431,3 +431,40 @@ tr:last-child td {
     padding: 10px 14px;
   }
 }
+
+/* ---- verversen en personen ---- */
+
+.refresh {
+  margin: 12px 0 0;
+}
+
+.link.name {
+  font-weight: 700;
+  text-align: left;
+}
+
+.link:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+h3.personName {
+  font-size: 20px;
+  margin: 4px 0;
+}
+
+ul.plain {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+
+ul.plain li {
+  margin: 4px 0;
+}
+
+.tablewrap + h3,
+ul + h3,
+.cards + h3,
+p + h3 {
+  margin-top: 20px;
+}

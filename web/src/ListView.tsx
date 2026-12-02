@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { errorText, loadEvent, type WebGroup, type WebSession } from './api';
 import { download, slugify } from './download';
@@ -6,6 +6,8 @@ import { formatDate } from '../../src/lib/csv';
 import { buildLogLines, type LogLine } from '../../src/lib/log';
 import { buildLogXlsx } from '../../src/lib/log-xlsx';
 import { formatCents } from '../../src/lib/money';
+import { guestsOf } from '../../src/lib/guests';
+import { buildPersonRows } from './person';
 import {
   activePeople,
   eventInvoiceCents,
@@ -15,14 +17,34 @@ import {
   paysTonight,
   peopleForList,
   personItemCount,
+  personLines,
   personOutstandingCents,
   personTotalCents,
   removedPeople,
+  roundsFor,
 } from '../../src/lib/totals';
 import { buildTreasurerCsv, periodsInEvent, wholeEventPeriod } from '../../src/lib/treasurer';
-import type { AppEvent } from '../../src/lib/types';
+import type { AppEvent, Person } from '../../src/lib/types';
 
 type Tab = 'totals' | 'log' | 'export';
+
+/** Een klok die elke halve minuut ververst, voor "bijgewerkt x minuten geleden". */
+function useNow(everyMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(timer);
+  }, [everyMs]);
+  return now;
+}
+
+const clock = (time: number) => {
+  const date = new Date(time);
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+};
+
+/** Komt de pagina na zoveel tijd terug in beeld, dan ververst hij zichzelf. */
+const REFRESH_AFTER_MS = 60_000;
 
 /** Eén lijst: totalen, logboek en export. Alleen kijken; er staat hier niets wat wijzigt. */
 export function ListView({
@@ -36,22 +58,62 @@ export function ListView({
 }) {
   const [event, setEvent] = useState<AppEvent | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>('totals');
-  const [attempt, setAttempt] = useState(0);
+  const [personId, setPersonId] = useState<string | null>(null);
+  const busy = useRef(false);
+  const now = useNow(30_000);
+
+  /**
+   * De lijst ophalen. De eerste keer zonder iets op het scherm; daarna op de
+   * achtergrond, zodat wat je ziet blijft staan tot er iets nieuws is en een
+   * mislukte poging niets weghaalt.
+   */
+  const load = useCallback(
+    async (first: boolean) => {
+      if (busy.current) return;
+      busy.current = true;
+      if (first) {
+        setEvent(null);
+        setFailed(null);
+      } else {
+        setRefreshing(true);
+      }
+      try {
+        setEvent(await loadEvent(session.id));
+        setLoadedAt(Date.now());
+        setFailed(null);
+        setRefreshFailed(null);
+      } catch (error) {
+        if (first) setFailed(errorText(error));
+        else setRefreshFailed(errorText(error));
+      } finally {
+        busy.current = false;
+        setRefreshing(false);
+      }
+    },
+    [session.id]
+  );
 
   useEffect(() => {
-    let cancelled = false;
-    setEvent(null);
-    setFailed(null);
-    loadEvent(session.id)
-      .then((loaded) => !cancelled && setEvent(loaded))
-      .catch((error) => !cancelled && setFailed(errorText(error)));
-    return () => {
-      cancelled = true;
+    void load(true);
+  }, [load]);
+
+  // Terug op het tabblad na een tijdje: meteen bijwerken. Geen vaste teller: zo
+  // vraagt de pagina niets aan de server zolang niemand kijkt.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || loadedAt === null) return;
+      if (Date.now() - loadedAt > REFRESH_AFTER_MS) void load(false);
     };
-  }, [session.id, attempt]);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [loadedAt, load]);
 
   const title = session.name || 'Lopende rekening';
+  const minutes = loadedAt === null ? 0 : Math.floor((now - loadedAt) / 60_000);
 
   return (
     <>
@@ -70,7 +132,7 @@ export function ListView({
       {failed ? (
         <div className="card gapTop">
           <p className="alert">{failed}</p>
-          <button className="btn" onClick={() => setAttempt((value) => value + 1)}>
+          <button className="btn" onClick={() => void load(true)}>
             Opnieuw proberen
           </button>
         </div>
@@ -78,20 +140,49 @@ export function ListView({
         <p className="dim gapTop">De lijst ophalen…</p>
       ) : (
         <>
-          <div className="tabs" role="tablist">
-            {(
-              [
-                ['totals', 'Totalen'],
-                ['log', 'Logboek'],
-                ['export', 'Export'],
-              ] as [Tab, string][]
-            ).map(([key, label]) => (
-              <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>
-                {label}
-              </button>
-            ))}
-          </div>
-          {tab === 'totals' ? <Totals event={event} /> : tab === 'log' ? <Log event={event} /> : <Export event={event} />}
+          <p className="refresh small dim">
+            Bijgewerkt om {loadedAt ? clock(loadedAt) : '–'}
+            {minutes >= 1 ? ` (${minutes} min geleden)` : ''} ·{' '}
+            <button className="link" onClick={() => void load(false)} disabled={refreshing}>
+              {refreshing ? 'Bezig…' : 'Ververs'}
+            </button>
+            <br />
+            Dit is wat er op de server staat. Een telefoon die geen verbinding heeft, stuurt zijn streepjes pas
+            als hij weer online is.
+          </p>
+          {refreshFailed ? <p className="alert">Verversen mislukte: {refreshFailed}</p> : null}
+
+          {personId ? (
+            <PersonView
+              event={event}
+              personId={personId}
+              onBack={() => setPersonId(null)}
+              onPick={setPersonId}
+            />
+          ) : (
+            <>
+              <div className="tabs" role="tablist">
+                {(
+                  [
+                    ['totals', 'Totalen'],
+                    ['log', 'Logboek'],
+                    ['export', 'Export'],
+                  ] as [Tab, string][]
+                ).map(([key, label]) => (
+                  <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {tab === 'totals' ? (
+                <Totals event={event} onPick={setPersonId} />
+              ) : tab === 'log' ? (
+                <Log event={event} />
+              ) : (
+                <Export event={event} />
+              )}
+            </>
+          )}
         </>
       )}
     </>
@@ -106,7 +197,7 @@ function addition(event: AppEvent, personId: string): string {
   return [person.note, host ? `gast van ${host}` : null].filter(Boolean).join(' · ');
 }
 
-function Totals({ event }: { event: AppEvent }) {
+function Totals({ event, onPick }: { event: AppEvent; onPick: (personId: string) => void }) {
   const [query, setQuery] = useState('');
   const people = useMemo(() => peopleForList(event), [event]);
   const shown = people.filter((person) => person.name.toLowerCase().includes(query.trim().toLowerCase()));
@@ -149,7 +240,9 @@ function Totals({ event }: { event: AppEvent }) {
               return (
                 <tr key={person.id}>
                   <td>
-                    <b>{person.name}</b>
+                    <button className="link name" onClick={() => onPick(person.id)}>
+                      {person.name}
+                    </button>
                   </td>
                   <td className="dim">{addition(event, person.id) || '–'}</td>
                   <td className="num">{personItemCount(event, person.id)}</td>
@@ -178,6 +271,7 @@ function Totals({ event }: { event: AppEvent }) {
           streepjes staan nog wel in het logboek.
         </p>
       ) : null}
+      <p className="note">Klik op een naam om te zien wat die persoon precies heeft gestreept.</p>
       <p className="lock">
         <span aria-hidden="true">🔒</span> Een streep weghalen of iets aanpassen kan hier niet. Dat doe je op de
         telefoon, met de code.
@@ -192,6 +286,198 @@ function Stat({ label, value }: { label: string; value: string }) {
       <div className="k">{label}</div>
       <div className="v">{value}</div>
     </div>
+  );
+}
+
+/**
+ * Eén persoon, helemaal uitgeschreven: wat er nu op zijn rekening staat, per
+ * product, en elke streep en correctie die erbij hoort.
+ *
+ * Alles rekent met dezelfde functies als het persoonsscherm in de app. De regels
+ * onder "Wat er op de rekening staat" zijn wat overblijft na de correcties; het
+ * logboek eronder laat zien hoe het zover kwam.
+ */
+function PersonView({
+  event,
+  personId,
+  onBack,
+  onPick,
+}: {
+  event: AppEvent;
+  personId: string;
+  onBack: () => void;
+  onPick: (personId: string) => void;
+}) {
+  const person: Person | undefined = event.people.find((candidate) => candidate.id === personId);
+
+  const back = (
+    <p className="crumbs">
+      <button className="link" onClick={onBack}>
+        ← Alle personen
+      </button>
+    </p>
+  );
+  if (!person) {
+    return (
+      <>
+        {back}
+        <p className="dim">Deze persoon staat niet (meer) op de lijst.</p>
+      </>
+    );
+  }
+
+  const nameOf = (id: string | null | undefined) =>
+    (id && event.people.find((candidate) => candidate.id === id)?.name) || 'onbekend';
+
+  const lines = personLines(event, person.id);
+  const total = personTotalCents(event, person.id);
+  const open = personOutstandingCents(event, person);
+  const rounds = roundsFor(event, person.id);
+  const guests = guestsOf(event, person.id, activePeople(event));
+
+  const rows = buildPersonRows(event, person);
+
+  const extra = [person.note, person.guestOf ? `gast van ${nameOf(person.guestOf)}` : null].filter(Boolean).join(' · ');
+
+  return (
+    <>
+      {back}
+      <h3 className="personName">{person.name}</h3>
+      {extra ? <p className="dim">{extra}</p> : null}
+      {person.removedAt ? <p className="alert">Deze persoon is van de lijst gehaald en telt niet meer mee.</p> : null}
+
+      <div className="cards">
+        <Stat label="Totaal" value={formatCents(total)} />
+        <Stat label="Betaald" value={formatCents(person.paidCents)} />
+        <Stat label="Openstaand" value={formatCents(open)} />
+        <Stat label="Consumpties" value={String(personItemCount(event, person.id))} />
+      </div>
+
+      <h3>Wat er op de rekening staat</h3>
+      <div className="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th className="num">Aantal</th>
+              <th className="num">Stuksprijs</th>
+              <th className="num">Bedrag</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((line, index) => (
+              <tr key={index}>
+                <td>{line.item.name}</td>
+                <td className="num">{line.quantity}</td>
+                <td className="num">{formatCents(line.unitCents)}</td>
+                <td className="num">{formatCents(line.lineCents)}</td>
+              </tr>
+            ))}
+            {lines.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="dim">
+                  Er staat niets op de rekening.
+                </td>
+              </tr>
+            ) : (
+              <tr>
+                <td>
+                  <b>Totaal</b>
+                </td>
+                <td />
+                <td />
+                <td className="num">
+                  <b>{formatCents(total)}</b>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <p className="note">
+        Dit is wat overblijft na de correcties, tegen de prijs van het moment van streepen. Een prijswijziging
+        verandert niets aan wat al gestreept was.
+      </p>
+
+      {rounds.gave > 0 || rounds.received.length > 0 ? (
+        <>
+          <h3>Rondjes</h3>
+          <ul className="plain">
+            {rounds.gave > 0 ? (
+              <li>
+                Gaf <b>{rounds.gave}</b> {rounds.gave === 1 ? 'drankje' : 'drankjes'} aan anderen. Dat staat op zijn rekening.
+              </li>
+            ) : null}
+            {rounds.received.map((round) => (
+              <li key={round.giverId}>
+                Kreeg <b>{round.quantity}</b> {round.quantity === 1 ? 'drankje' : 'drankjes'} van {nameOf(round.giverId)}. Dat
+                staat op diens rekening.
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
+      {guests.length > 0 ? (
+        <>
+          <h3>Gasten</h3>
+          <p>
+            {guests.map((guest, index) => (
+              <span key={guest.id}>
+                {index > 0 ? ', ' : ''}
+                <button className="link" onClick={() => onPick(guest.id)}>
+                  {guest.name}
+                </button>
+              </span>
+            ))}
+          </p>
+          <p className="note">Wat gasten streepten staat op hun eigen regel. Op de kwartaalfactuur komt het bij dit lid.</p>
+        </>
+      ) : null}
+
+      <h3>Alles wat er gestreept is</h3>
+      <div className="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Datum</th>
+              <th>Tijd</th>
+              <th>Soort</th>
+              <th>Item</th>
+              <th className="num">Aantal</th>
+              <th className="num">Bedrag</th>
+              <th>Toestel</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={index}>
+                <td>{formatDate(row.at)}</td>
+                <td>{clock(row.at)}</td>
+                <td>{row.alert ? <span className="pill bad">{row.kind}</span> : row.kind}</td>
+                <td>{row.item || '–'}</td>
+                <td className="num">
+                  {row.quantity === null ? '–' : (row.quantity > 0 ? '+' : '') + row.quantity}
+                </td>
+                <td className="num">{row.cents === null ? '–' : formatCents(row.cents)}</td>
+                <td className="dim">{row.device || '–'}</td>
+              </tr>
+            ))}
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="dim">
+                  Er is nog niets gestreept.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+      <p className="note">
+        {rows.length} {rows.length === 1 ? 'regel' : 'regels'}, nieuwste eerst. Een correctie staat als een min en haalt
+        een eerdere streep weg.
+      </p>
+    </>
   );
 }
 

@@ -21,8 +21,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fetchEvent, PAGE, type Rpc } from '../src/event';
 import { buildLogLines } from '../../src/lib/log';
 import { buildLogXlsx } from '../../src/lib/log-xlsx';
-import { eventTotalCents, personItemCount } from '../../src/lib/totals';
+import { eventTotalCents, personItemCount, personLines, personTotalCents } from '../../src/lib/totals';
 import { buildTreasurerCsv, periodsInEvent } from '../../src/lib/treasurer';
+import { buildPersonRows } from '../src/person';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
@@ -59,6 +60,7 @@ insert into auth.users (id, email, email_confirmed_at, is_anonymous) values
 `);
 const run = (file: string) => db.exec(readFileSync(join(root, 'supabase', file), 'utf8'));
 await run('schema.sql');
+await run('018-rondjes.sql');
 await run('019-group-roster.sql');
 await run('022-groep-beheer.sql');
 await run('023-lijst-afsluiten.sql');
@@ -91,6 +93,11 @@ insert into public.session_items (id, session_id, name, price_cents, category, l
   ('i2', 'zomer', 'Speciaalbier', 250, 'drink', 'bier-speciaal'),
   ('i3', 'zomer', 'Cola', 100, 'drink', 'fris'),
   ('i4', 'zomer', 'BBQ-pakket', 600, 'food', null);
+insert into public.order_entries (id, session_id, person_id, item_id, delta, device_id, device_name, price_cents, round_id, for_person_id, created_at) values
+  ('rd1', 'zomer', 'p1', 'i1', 1, 'dev', 'Bar-iPad', 150, 'r1', 'p2', '2026-11-10 21:00:00+00'),
+  ('rd2', 'zomer', 'p1', 'i1', 1, 'dev', 'Bar-iPad', 150, 'r1', 'p3', '2026-11-10 21:00:00+00'),
+  ('rd3', 'zomer', 'p1', 'i1', 1, 'dev', 'Bar-iPad', 150, 'r1', 'p1', '2026-11-10 21:00:00+00'),
+  ('cor1', 'zomer', 'p2', 'i2', -1, 'dev', 'Telefoon Sanne', 250, null, null, '2026-11-11 09:00:00+00');
 insert into public.order_entries (id, session_id, person_id, item_id, delta, device_id, device_name, price_cents, created_at)
 select 'e' || lpad(n::text, 5, '0'), 'zomer', 'p' || (1 + n % 4), 'i' || (1 + n % 4), 1, 'dev', 'Bar-iPad',
        (array[150, 250, 100, 600])[1 + n % 4],
@@ -128,10 +135,12 @@ const counting: Rpc = (fn, args) => {
 console.log('de site leest een lijst');
 const event = await fetchEvent(counting, 'zomer');
 
-check('alle 2500 turven komen binnen', event.entries.length === 2500, String(event.entries.length));
+const EXTRA = 4; // het rondje (3) en de correctie (1)
+const TOTAL = 2500 + EXTRA;
+check(`alle ${TOTAL} turven komen binnen`, event.entries.length === TOTAL, String(event.entries.length));
 check(
   `in drie stukken van ${PAGE}, zonder dubbele (ook bij gelijke tijden)`,
-  calls === 3 && new Set(event.entries.map((e) => e.id)).size === 2500,
+  calls === 3 && new Set(event.entries.map((e) => e.id)).size === TOTAL,
   `${calls} aanroepen, ${new Set(event.entries.map((e) => e.id)).size} unieke`
 );
 check(
@@ -139,6 +148,7 @@ check(
   event.entries.every((e, i) => i === 0 || event.entries[i - 1].createdAt <= e.createdAt)
 );
 check('de tijden zijn echte tijden', event.entries.every((e) => Number.isFinite(e.createdAt)));
+check('de velden van een rondje komen mee', event.entries.filter((e) => e.roundId === 'r1').length === 3 && event.entries.find((e) => e.id === 'rd1')?.forPersonId === 'p2');
 check('personen en menu komen mee', event.people.length === 4 && event.menu.length === 4);
 check(
   'de toevoeging van een gast en het lid dat hij vergezelt komen mee',
@@ -151,7 +161,8 @@ console.log('de totalen kloppen met de database');
 {
   const sum = Number((await db.query(`select sum(delta * price_cents)::int as s from public.order_entries where session_id = 'zomer'`)).rows[0].s);
   check('het eindtotaal is wat de database zelf optelt', eventTotalCents(event) === sum, `${eventTotalCents(event)} tegen ${sum}`);
-  const perPerson = (await db.query(`select person_id, count(*)::int as n from public.order_entries where session_id = 'zomer' group by 1`)).rows as { person_id: string; n: number }[];
+  // Zoals de app telt: wie het dronk (bij een rondje de ontvanger), per product op nul afgekapt.
+  const perPerson = (await db.query(`select who as person_id, sum(greatest(0, q))::int as n from (select coalesce(for_person_id, person_id) as who, item_id, sum(delta) as q from public.order_entries where session_id = 'zomer' group by 1, 2) t group by who`)).rows as { person_id: string; n: number }[];
   check(
     'het aantal consumpties per persoon klopt',
     perPerson.every((row) => personItemCount(event, row.person_id) === row.n),
@@ -187,7 +198,44 @@ console.log('de exports');
   const bytes = buildLogXlsx(event);
   check('het logboek als Excel is een zipbestand', bytes[0] === 0x50 && bytes[1] === 0x4b && bytes.length > 1000, `${bytes.length} bytes`);
   const lines = buildLogLines(event);
-  check('het logboek heeft een regel per turf en een per betaling', lines.length === 2500 + 1, String(lines.length));
+  check('het logboek heeft een regel per turf en een per betaling', lines.length === TOTAL + 1, String(lines.length));
+}
+
+console.log('een persoon uitgeschreven');
+{
+  const find = (id: string) => event.people.find((p) => p.id === id)!;
+  const anne = buildPersonRows(event, find('p1'));
+  const bram = buildPersonRows(event, find('p2'));
+  const sqlCount = async (id: string) =>
+    Number(
+      (
+        await db.query(
+          `select count(*)::int as n from public.order_entries where session_id = 'zomer' and (person_id = '${id}' or for_person_id = '${id}')`
+        )
+      ).rows[0].n
+    );
+
+  check(
+    'elke streep van een persoon staat in zijn verhaal (en bij Anne ook de betaling)',
+    anne.length === (await sqlCount('p1')) + 1 && bram.length === (await sqlCount('p2')),
+    `${anne.length} en ${bram.length}`
+  );
+  check('nieuwste eerst', bram.every((r, i) => i === 0 || bram[i - 1].at >= r.at));
+  check('de gever ziet "Rondje voor Bram" met het bedrag', anne.some((r) => r.kind === 'Rondje voor ' + find('p2').name && r.cents === 150));
+  check('wie het kreeg ziet "Rondje van Anne" zonder bedrag', bram.some((r) => r.kind === 'Rondje van ' + find('p1').name && r.cents === null));
+  check('een rondje voor jezelf is gewoon een rondje, met bedrag', anne.some((r) => r.kind === 'Rondje' && r.cents === 150));
+  check('een correctie valt op, als min', bram.some((r) => r.kind === 'Correctie' && r.alert === true && r.quantity === -1 && r.cents === -250));
+  check('de betaling staat erbij', anne.some((r) => r.kind === 'Betaling' && r.cents === 5000));
+  check('het toestel staat erbij', bram.every((r) => r.device !== '' || r.kind === 'Betaling'));
+  check(
+    'de rekening per product telt op tot het totaal van de persoon, voor iedereen',
+    event.people.every((p) => personLines(event, p.id).reduce((s, l) => s + l.lineCents, 0) === personTotalCents(event, p.id))
+  );
+  check(
+    'wie een rondje kreeg betaalt het niet: het geld staat bij de gever',
+    personTotalCents(event, 'p3') ===
+      (await db.query(`select coalesce(sum(delta * price_cents), 0)::int as s from public.order_entries where session_id = 'zomer' and person_id = 'p3'`)).rows[0].s
+  );
 }
 
 console.log(`\n${passed} gelukt, ${failed} mislukt`);
