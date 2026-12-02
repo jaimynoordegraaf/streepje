@@ -38,9 +38,26 @@ Before calling a change done:
   for every permission it asks for.
 - **Respect both safe areas:** the Android navigation bar (edge-to-edge is on) and the
   iPhone notch and home indicator. Bottom bars use `useBottomInset`.
-- **Test on both phones:** the iPhone and the Android phone, each in Expo Go. When
-  away from the PC's network, `npx expo start --tunnel --go` serves both at once,
-  which also allows testing sync between the two platforms on one shared list.
+- **Test on both phones:** the iPhone and the Android phone, each in the development
+  build "streepje (dev)" (`APP_VARIANT=development`, its own app id). **Not in Expo Go:**
+  Expo Go follows the newest SDK and does not run this app's SDK. The dev build keeps
+  its own storage, apart from the store app, so real lists stay untouched; "Testversie
+  leegmaken" (Beheer › Naam en weergave) empties it. Both phones on one list in a test
+  group also test sync between the platforms.
+  Serve it over `tailscale serve` (tailnet only, never funnel), with one Metro per
+  platform: Android fetches assets such as fonts over plain `http://host:port` even when
+  the bundle came over https, and hangs on the loading spinner without them. `<host>`
+  is the PC's MagicDNS name (`tailscale status --json`, `Self.DNSName`).
+  - iPhone: `EXPO_PACKAGER_PROXY_URL=https://<host>:8092` and
+    `tailscale serve --bg --https=8092 http://localhost:<port>`. Open
+    `https://<host>:8092` in the dev build.
+  - Android: `EXPO_PACKAGER_PROXY_URL=http://<host>:8093` and
+    `tailscale serve --bg --http=8093 http://localhost:<port>`. Open
+    `http://<host>:8093` in the dev build.
+  - Both: `APP_VARIANT=development npx expo start --dev-client --port <port>`, with
+    the variables from `.env`.
+  - Afterwards: `tailscale serve --https=8092 off`, `tailscale serve --http=8093 off`,
+    and stop both Metros.
 - **Release both:** the Android bundle from `scripts/build-android-local.mjs`, and an
   EAS iOS build submitted to TestFlight.
 
