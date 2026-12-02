@@ -70,6 +70,12 @@ a list correctly through those functions.
 `025-web-stempel.sql` adds `web_session_stamp`: a tiny value that changes when anything in a list
 changes, so the web page can check every half minute whether to reload. Run it after 024.
 Without it the page still works, it just does not refresh by itself.
+`027-web-schrijven.sql` lets a web user with right 2 change the menu and prices of a list and rename,
+remove and restore people, through `web_edit_menu_item`, `web_add_menu_item` and `web_edit_person`.
+It replaces `guard_menu` and `guard_people` (the 026 versions) with the same code plus one exception
+that only those functions can switch on. Run it after 026. Its test is
+`node supabase/test/web-schrijven.mjs`; `EXTRA_MIGRATIONS=024-web-beheer.sql,027-web-schrijven.sql
+node supabase/test/geen-overschrijven.mjs` proves the 026 behaviour is unchanged with 027 on top.
 `026-geen-overschrijven.sql` merges edits to people and the menu per field, so a
 phone with an old copy can no longer undo a payment made on another phone. Run it
 before the app that sends `base` reaches the phones: without the column, that app

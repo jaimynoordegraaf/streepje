@@ -37,7 +37,7 @@ const LID = '00000000-0000-0000-0000-0000000000b2'; // doet mee, geen beheerder
 await db.exec(`
 create role anon; create role authenticated; create role service_role;
 create schema auth;
-create table auth.users (id uuid primary key);
+create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, is_anonymous boolean not null default false);
 create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('test.uid', true), '')::uuid;
 $$;
@@ -141,9 +141,14 @@ async function newList(id, code) {
 
 const T = (hhmm, day = '2026-11-29') => new Date(`${day}T${hhmm}:00.000Z`).toISOString();
 
+// Voor wie meer migraties ná 026 wil meeproeven, bijvoorbeeld de bewakers van 027:
+//   EXTRA_MIGRATIONS=024-web-beheer.sql,027-web-schrijven.sql node supabase/test/geen-overschrijven.mjs
+const extra = (process.env.EXTRA_MIGRATIONS ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+
 console.log('migratie 026');
 await run('026-geen-overschrijven.sql');
 await run('026-geen-overschrijven.sql');
+for (const name of extra) await run(name);
 check('026 draait twee keer zonder fout', true);
 
 // ------------------------------------------------- scenario 1, oude app ----
@@ -325,6 +330,7 @@ for (const [label, order] of [
 
   const before = (await db.query(`select id, paid_cents, name, removed_at from public.session_people order by id`)).rows;
   await run('026-geen-overschrijven.sql');
+  for (const name of extra) await run(name);
   const after = (await db.query(`select id, paid_cents, name, removed_at from public.session_people order by id`)).rows;
   check('026 opnieuw draaien verandert niets aan de gegevens', JSON.stringify(before) === JSON.stringify(after));
 
