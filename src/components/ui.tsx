@@ -249,14 +249,19 @@ export function Field({
   onSubmitEditing,
   /** Meerdere regels, voor een idee of toelichting in plaats van een naam. */
   multiline = false,
+  /** Voor een e-mailadres: geen hoofdletter vooraan en geen autocorrectie. */
+  autoCapitalize,
+  autoCorrect,
 }: {
   value: string;
   onChangeText: (text: string) => void;
   placeholder?: string;
-  keyboardType?: 'default' | 'decimal-pad';
+  keyboardType?: 'default' | 'decimal-pad' | 'email-address';
   autoFocus?: boolean;
   onSubmitEditing?: () => void;
   multiline?: boolean;
+  autoCapitalize?: 'none' | 'sentences';
+  autoCorrect?: boolean;
 }) {
   const theme = useTheme();
   return (
@@ -266,6 +271,8 @@ export function Field({
       placeholder={placeholder}
       placeholderTextColor={theme.textDim}
       keyboardType={keyboardType}
+      autoCapitalize={autoCapitalize}
+      autoCorrect={autoCorrect}
       autoFocus={autoFocus}
       onSubmitEditing={multiline ? undefined : onSubmitEditing}
       // Bij één regel sluit de returntoets het veld af; bij meerdere regels

@@ -61,6 +61,15 @@ other group admins. Its test is `node supabase/test/groep-beheer.mjs`.
 `023-lijst-afsluiten.sql` lets a season tab be closed, and makes reopening any
 list go through `reopen_session`. Run it before the app that closes lists reaches
 the phones. Its test is `node supabase/test/lijst-afsluiten.mjs`.
+`024-web-beheer.sql` is the database side of the web page for the treasurer (`web/`):
+a group admin links an e-mail address, and that address reads the lists of the group
+through the `web_*` functions, never through the tables, and never sees a join code.
+Run it after 022 and 023, before the app with "Beheer op het web" reaches the phones.
+Its test is `node supabase/test/web-beheer.mjs`; `cd web && npm test` proves the page reads
+a list correctly through those functions.
+`025-web-stempel.sql` adds `web_session_stamp`: a tiny value that changes when anything in a list
+changes, so the web page can check every half minute whether to reload. Run it after 024.
+Without it the page still works, it just does not refresh by itself.
 `026-geen-overschrijven.sql` merges edits to people and the menu per field, so a
 phone with an old copy can no longer undo a payment made on another phone. Run it
 before the app that sends `base` reaches the phones: without the column, that app

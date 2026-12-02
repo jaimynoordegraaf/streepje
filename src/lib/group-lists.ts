@@ -103,3 +103,64 @@ export function groupErrorText(message: string): string | null {
   }
   return null;
 }
+
+/**
+ * Staat dit toestel nog in de groep, zoals de server het ziet?
+ *
+ * - `unknown`    er is nog niet gevraagd;
+ * - `failed`     de vraag mislukte (geen verbinding, serverfout): we weten het niet;
+ * - `member`     de server antwoordde en dit toestel staat in de ledenlijst;
+ * - `not-member` de server antwoordde, maar dit toestel staat er niet in.
+ *
+ * Het laatste geeft de server nooit als fout, alleen als een lege uitkomst: wie
+ * geen lid is, mag niets lezen. Een lid ziet altijd minstens zichzelf. Een
+ * gelukt antwoord zonder dit toestel erin betekent dus altijd "geen lid".
+ */
+export type GroupAccess = 'unknown' | 'failed' | 'member' | 'not-member';
+
+export function groupAccess(
+  answered: boolean,
+  members: { userId: string }[],
+  meId: string | null
+): GroupAccess {
+  if (!answered) return 'failed';
+  return meId !== null && members.some((member) => member.userId === meId) ? 'member' : 'not-member';
+}
+
+/** Wat er onder "Wie doet mee" en "Lijsten van de groep" staat als er niets te tonen is. */
+export function emptyGroupText(access: GroupAccess, loading: boolean, empty: string): string {
+  if (loading || access === 'unknown') return 'Ophalen…';
+  if (access === 'not-member') return 'Eerst opnieuw meedoen, zie hierboven.';
+  if (access === 'failed') return 'Niet op te halen zonder verbinding.';
+  return empty;
+}
+
+/** De koptekst en uitleg van het kaartje "Dit toestel doet niet meer mee". */
+export const notMemberTitle = (groupName: string) => `Dit toestel doet niet meer mee met ${groupName}`;
+
+export const notMemberText =
+  'De server kent dit toestel niet meer als lid van de groep, meestal na een nieuwe aanmelding. Je lijsten op dit toestel staan er nog, en turven die wachten gaan weg zodra je weer meedoet. Groepsbeheer en beheer van lijsten komen hiermee niet terug: dat vraag je aan een groepsbeheerder.';
+
+/**
+ * Een groepsbeheerder zonder collega. Raakt zijn toestel de aanmelding kwijt, dan
+ * kan niemand de ledenlijst of het koppelen voor het web nog beheren, en moet
+ * het in de database worden hersteld. Alleen voor wie zelf groepsbeheerder is,
+ * en alleen als er meer toestellen in de groep zitten.
+ */
+export function singleAdminAdvice(amAdmin: boolean, adminCount: number, memberCount: number): string | null {
+  if (!amAdmin || adminCount >= 2 || memberCount < 2) return null;
+  return 'Er is één groepsbeheerder. Maak er een tweede van. Raakt één toestel zijn aanmelding kwijt, dan kan niemand de ledenlijst of het koppelen voor het web nog beheren.';
+}
+
+export const identityChangeTitle = 'Dit toestel heeft zich opnieuw aangemeld';
+
+export const identityChangeText =
+  'Groepsbeheer en beheer van lijsten van vóór die tijd zijn niet meegekomen, want die hangen aan het vorige account van dit toestel. Doet dit toestel nog mee met de groep, dan staat dat hierboven.';
+
+/** De melding bij "Opnieuw meedoen" als de groepscode niet meer klopt. */
+export function rejoinErrorText(message: string): string | null {
+  if (message.includes('No group with that code')) {
+    return 'De groepscode van dit toestel werkt niet meer. Vraag de code of de QR aan een groepsbeheerder.';
+  }
+  return groupErrorText(message);
+}

@@ -1,0 +1,27 @@
+{
+  "name": "streepje-beheer-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "De beheerpagina van streepje op het web: kijken en exporteren voor de penningmeester.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "tsx test/leesproef.ts"
+  },
+  "dependencies": {
+    "@fontsource/montserrat": "^5.3.0",
+    "@supabase/supabase-js": "^2.120.0",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.1"
+  }
+}
