@@ -75,6 +75,7 @@ await run('024-web-beheer.sql');
 await run('024-web-beheer.sql');
 await run('025-web-stempel.sql');
 await run('025-web-stempel.sql');
+await run('029-web-lijst-zonder-groep.sql');
 // Nieuwe tabellen krijgen in Supabase ook standaard rechten; het beleid beslist.
 await db.exec(`grant all on public.group_web_access to authenticated;`);
 

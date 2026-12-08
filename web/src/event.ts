@@ -126,6 +126,35 @@ export async function removeSection(rpc: Rpc, groupId: string, id: string): Prom
   check(await rpc('web_section_remove', { p_group_id: groupId, p_id: id }));
 }
 
+/** Eén regel van het betalingslogboek (supabase/028-web-fase3.sql). */
+export type PaymentLogRow = {
+  id: number;
+  person_id: string;
+  delta_cents: number;
+  paid_cents_after: number;
+  source: 'web' | 'telefoon' | 'sql';
+  email: string | null;
+  device_name: string | null;
+  created_at: string;
+};
+
+/** Het betalingslogboek van een lijst, nieuwste eerst (recht 3). Zonder 028 op de server: leeg. */
+export async function fetchPaymentLog(rpc: Rpc, sessionId: string): Promise<PaymentLogRow[]> {
+  const result = await rpc('web_payment_log', { p_session_id: sessionId });
+  if (result.error) {
+    if (isMissingFunction(result.error)) return [];
+    throw result.error;
+  }
+  return (result.data ?? []) as PaymentLogRow[];
+}
+
+/** Wie een betaling deed, in woorden. */
+export function paidBy(row: PaymentLogRow): string {
+  if (row.source === 'web') return row.email ?? 'Beheerpagina';
+  if (row.source === 'telefoon') return row.device_name ?? 'Een telefoon';
+  return 'SQL-editor';
+}
+
 /** Zo veel turven per keer. De server begrenst op 2000; 1000 is ruim onder de rijgrens van de API. */
 export const PAGE = 1000;
 /** Een rem op het aantal stukken, voor het geval de server steeds hetzelfde terugstuurt. */

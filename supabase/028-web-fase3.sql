@@ -32,6 +32,17 @@
 --   steeds aangenomen (011): een telefoon die offline was kan turven van voor het
 --   afsluiten hebben.
 --
+-- Betalingslogboek
+--   Met recht 3 legt iemand met alleen een e-maillink geld vast, zonder telefoon en
+--   zonder correctiecode. session_people bewaart alleen een totaal en de laatste
+--   datum, dus een vergissing of misbruik zou niet terug te zien zijn. Daarom komt
+--   elke verandering van paid_cents in payment_log, ook die van een beheertelefoon:
+--   hoeveel erbij of eraf, het totaal daarna, en wie het deed. Een trigger NA het
+--   schrijven vult hem, dus hij ziet wat er echt is gebeurd na de samenvoeging van
+--   026, en raakt die niet aan. Niemand leest of schrijft de tabel rechtstreeks; de
+--   webpagina leest hem met web_payment_log (recht 3). Het logboek begint op het
+--   moment dat dit bestand is gedraaid: betalingen van daarvoor staan er niet in.
+--
 -- Draai dit na 027. Het mag twee keer gedraaid worden. guard_session wordt vervangen
 -- door de versie van 023 plus de uitzondering.
 
@@ -91,7 +102,7 @@ create or replace function public.web_add_payment(
 returns integer language plpgsql security definer
 set search_path = public as $$
 declare
-  v_level integer := public.web_session_level(p_session_id);
+  v_level integer := coalesce(public.web_session_level(p_session_id), 0);
   r public.session_people%rowtype;
   v_base jsonb;
   v_total integer;
@@ -143,7 +154,7 @@ create or replace function public.web_set_closed(p_session_id text, p_closed boo
 returns void language plpgsql security definer
 set search_path = public as $$
 declare
-  v_level integer := public.web_session_level(p_session_id);
+  v_level integer := coalesce(public.web_session_level(p_session_id), 0);
 begin
   if auth.uid() is null or v_level < 3 then
     raise exception 'No access';
@@ -350,6 +361,119 @@ begin
 end;
 $$;
 
+-- ------------------------------------------------------- betalingslogboek ----
+
+create table if not exists public.payment_log (
+  id                bigint generated always as identity primary key,
+  -- Verdwijnt de lijst (delete_session), dan verdwijnt zijn logboek mee.
+  session_id        text not null references public.sessions(id) on delete cascade,
+  -- Zonder verwijzing: het logboek mag een betaling nooit tegenhouden.
+  person_id         text not null,
+  delta_cents       integer not null,
+  paid_cents_after  integer not null,
+  -- 'sql': rechtstreeks in de SQL-editor, zonder ingelogde gebruiker.
+  source            text not null check (source in ('web', 'telefoon', 'sql')),
+  user_id           uuid,
+  -- Alleen bij 'web': het bevestigde adres.
+  email             text,
+  -- Alleen bij 'telefoon': hoe het toestel zich noemde, als het dat deed.
+  device_name       text,
+  -- Het verzendnummer uit de basis (026), als er een was.
+  op                text,
+  created_at        timestamptz not null default now()
+);
+
+create index if not exists payment_log_session_idx on public.payment_log (session_id, person_id, created_at desc);
+
+-- Beveiliging per rij zonder enig beleid, en ook geen rechten op de tabel: niemand
+-- leest of schrijft hem rechtstreeks. De trigger en web_payment_log zijn van de
+-- eigenaar en mogen dat wel.
+alter table public.payment_log enable row level security;
+revoke all on public.payment_log from anon, authenticated;
+
+create or replace function public.log_payment()
+returns trigger language plpgsql security definer
+set search_path = public as $$
+declare
+  v_delta integer;
+  v_source text;
+  v_email text;
+  v_device text;
+  v_op text;
+begin
+  if tg_op = 'INSERT' then
+    v_delta := coalesce(new.paid_cents, 0);
+  else
+    v_delta := coalesce(new.paid_cents, 0) - coalesce(old.paid_cents, 0);
+  end if;
+  -- Geen geld veranderd: een hernoeming, een herhaalde verzending (die de bewaker
+  -- terugzet op de oude stand) of een oude app die genegeerd werd.
+  if v_delta = 0 then
+    return null;
+  end if;
+
+  -- Het verzendnummer: de bewaker (026) zet een nieuwe vooraan in applied_ops.
+  if coalesce(array_length(new.applied_ops, 1), 0) > 0
+     and (tg_op = 'INSERT' or new.applied_ops is distinct from old.applied_ops) then
+    v_op := new.applied_ops[1];
+  end if;
+
+  if auth.uid() is null then
+    v_source := 'sql';
+  elsif coalesce(current_setting('streepje.web_session', true), '') = new.session_id then
+    v_source := 'web';
+    v_email := public.web_email();
+  else
+    v_source := 'telefoon';
+    select coalesce(
+             (select m.name from public.session_members m
+               where m.session_id = new.session_id and m.user_id = auth.uid()),
+             (select g.name from public.group_members g
+               join public.sessions s on s.group_id = g.group_id
+              where s.id = new.session_id and g.user_id = auth.uid())
+           )
+      into v_device;
+  end if;
+
+  insert into public.payment_log
+    (session_id, person_id, delta_cents, paid_cents_after, source, user_id, email, device_name, op)
+  values
+    (new.session_id, new.id, v_delta, coalesce(new.paid_cents, 0), v_source, auth.uid(), v_email, v_device, v_op);
+  return null;
+end;
+$$;
+
+revoke all on function public.log_payment() from public, anon, authenticated;
+
+drop trigger if exists session_people_payment_log on public.session_people;
+create trigger session_people_payment_log
+  after insert or update on public.session_people
+  for each row execute function public.log_payment();
+
+-- Het logboek van een lijst, nieuwste eerst, voor recht 3 op de webpagina. Zonder het
+-- gebruikers-id en het verzendnummer: die heeft de pagina niet nodig.
+create or replace function public.web_payment_log(p_session_id text)
+returns jsonb language plpgsql stable security definer
+set search_path = public as $$
+begin
+  if auth.uid() is null or coalesce(public.web_session_level(p_session_id), 0) < 3 then
+    raise exception 'No access';
+  end if;
+  return (
+    select coalesce(
+             jsonb_agg(
+               jsonb_build_object(
+                 'id', l.id, 'person_id', l.person_id, 'delta_cents', l.delta_cents,
+                 'paid_cents_after', l.paid_cents_after, 'source', l.source,
+                 'email', l.email, 'device_name', l.device_name, 'created_at', l.created_at)
+               order by l.created_at desc, l.id desc),
+             '[]'::jsonb)
+      from public.payment_log l
+     where l.session_id = p_session_id
+  );
+end;
+$$;
+
 -- ------------------------------------------------------------ wie mag wat ----
 
 do $$
@@ -364,7 +488,8 @@ begin
     'web_roster_edit(text, text, jsonb)',
     'web_section_add(text, text)',
     'web_section_edit(text, text, text)',
-    'web_section_remove(text, text)'
+    'web_section_remove(text, text)',
+    'web_payment_log(text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);

@@ -21,11 +21,13 @@ import {
   editPerson,
   editRosterMember,
   fetchEvent,
+  fetchPaymentLog,
   fetchRoster,
   fetchStamp,
   removeSection,
   renameSection,
   setClosed,
+  type PaymentLogRow,
   type RosterData,
   type Stamp,
 } from './event';
@@ -164,6 +166,9 @@ export const sectionAdd = (groupId: string, name: string) => addSection((fn, arg
 export const sectionRename = (groupId: string, id: string, name: string) =>
   renameSection((fn, args) => db().rpc(fn, args), groupId, id, name);
 export const sectionRemove = (groupId: string, id: string) => removeSection((fn, args) => db().rpc(fn, args), groupId, id);
+
+export const loadPaymentLog = (sessionId: string): Promise<PaymentLogRow[]> =>
+  fetchPaymentLog((fn, args) => db().rpc(fn, args), sessionId);
 
 /** De stempel van een lijst: verandert als er iets nieuw is. Zie event.ts. */
 export function loadStamp(sessionId: string): Promise<Stamp> {

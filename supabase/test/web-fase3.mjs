@@ -71,6 +71,7 @@ await run('026-geen-overschrijven.sql');
 await run('027-web-schrijven.sql');
 await run('028-web-fase3.sql');
 await run('028-web-fase3.sql');
+await run('029-web-lijst-zonder-groep.sql');
 await db.exec(`grant all on public.group_web_access to authenticated;`);
 
 // Eén verbinding: aanroepen die tegelijk starten (Promise.all) moeten na elkaar lopen,
@@ -326,6 +327,126 @@ const roster = (uid, group) => call(uid, 'web_roster', [group]);
   check('recht 2 kan nog gewoon hernoemen (027), en de betaling is er nog: €12', !ok.error && p.name === 'Anne van Dijk' && Number(p.paid_cents) === 1200, ok.error?.message);
   const money = await call(R2, 'web_edit_person', ['zomer', 'p1', JSON.stringify({ paid_cents: 1 })]);
   check('en recht 2 kan nog steeds geen betaling wijzigen', Boolean(money.error));
+}
+
+// -------------------------------------------------------- betalingslogboek ----
+console.log('betalingslogboek');
+// een verse persoon, zodat de regels van hierboven niet meetellen
+await db.exec(`insert into public.session_people (id, session_id, name) values ('lg', 'zomer', 'Logboek')`);
+await db.exec(`delete from public.payment_log`);
+await as(IPAD, `update public.session_members set name = 'Bar-iPad' where session_id = 'zomer' and user_id = '${IPAD}'`);
+const rows = async () =>
+  (await db.query(`select delta_cents, paid_cents_after, source, email, device_name, op, user_id from public.payment_log where person_id = 'lg' order by id`)).rows;
+const ipadPays = (cents, base, op, extra = '') =>
+  as(
+    IPAD,
+    `update public.session_people set paid_cents = ${cents}, paid_at = now(),
+       base = jsonb_build_object('op', '${op}', 'paid_cents', ${base}, 'paid_at', paid_at, 'name', name, 'removed_at', null)${extra}
+     where id = 'lg'`
+  );
+{
+  await call(R3, 'web_add_payment', ['zomer', 'lg', 1000, 'logboek-web-0001']);
+  const r = await rows();
+  check(
+    'een betaling via het web geeft één regel met het e-mailadres',
+    r.length === 1 && r[0].delta_cents === 1000 && r[0].paid_cents_after === 1000 && r[0].source === 'web' && r[0].email === 'r3@voorbeeld.nl' && r[0].user_id === R3 && r[0].op === 'web:logboek-web-0001' && r[0].device_name === null,
+    JSON.stringify(r)
+  );
+  await call(R3, 'web_add_payment', ['zomer', 'lg', 1000, 'logboek-web-0001']);
+  check('een herhaling met hetzelfde verzendnummer geeft geen extra regel', (await rows()).length === 1);
+}
+{
+  // de iPad legt €5 vast, met als basis wat hij kende (€10)
+  const res = await ipadPays(1500, 1000, 'ipad-log-1');
+  const r = await rows();
+  const last = r[r.length - 1];
+  check(
+    'een betaling van een beheertelefoon geeft een regel met source telefoon en de naam van het toestel',
+    !res.error && r.length === 2 && last.delta_cents === 500 && last.paid_cents_after === 1500 && last.source === 'telefoon' && last.device_name === 'Bar-iPad' && last.email === null && last.op === 'ipad-log-1' && last.user_id === IPAD,
+    JSON.stringify(r) + ' ' + (res.error?.message ?? '')
+  );
+  await ipadPays(1500, 1000, 'ipad-log-1');
+  check('dezelfde verzending van de iPad nog eens geeft geen extra regel', (await rows()).length === 2);
+}
+{
+  await call(R3, 'web_add_payment', ['zomer', 'lg', -300, 'logboek-web-0002']);
+  const last = (await rows()).at(-1);
+  check('terugboeken geeft een negatieve regel met het totaal daarna', last.delta_cents === -300 && last.paid_cents_after === 1200 && last.source === 'web', JSON.stringify(last));
+}
+{
+  // twee toestellen tellen op: de regel zegt wat er echt bij kwam, niet wat het toestel stuurde
+  await ipadPays(200, 0, 'ipad-log-2');
+  const last = (await rows()).at(-1);
+  check('de regel geeft wat er na de samenvoeging echt bij kwam (€2), met het echte totaal (€14)', last.delta_cents === 200 && last.paid_cents_after === 1400, JSON.stringify(last));
+}
+{
+  const before = (await rows()).length;
+  // een oude app (zonder basis) met een oudere betaling wordt genegeerd: geen regel
+  await as(IPAD, `update public.session_people set paid_cents = 0, paid_at = '2020-01-01' where id = 'lg'`);
+  // hernoemen en weghalen zijn geen geld
+  await call(R2, 'web_edit_person', ['zomer', 'lg', JSON.stringify({ name: 'Logboek 2' })]);
+  await call(R2, 'web_edit_person', ['zomer', 'lg', JSON.stringify({ removed: true })]);
+  await call(R2, 'web_edit_person', ['zomer', 'lg', JSON.stringify({ removed: false })]);
+  // een gewoon lid probeert een betaling: de bewaker negeert die
+  await as(IPHONE, `update public.session_people set paid_cents = 999999, paid_at = now() where id = 'lg'`);
+  check('genegeerde, hernoemde en geweigerde wijzigingen geven geen regel', (await rows()).length === before);
+}
+{
+  // een oude app met een NIEUWERE betaling wordt wel aangenomen en dus gelogd, zonder nummer
+  await as(IPAD, `update public.session_people set paid_cents = 1500, paid_at = now() + interval '1 minute' where id = 'lg'`);
+  const last = (await rows()).at(-1);
+  check('een betaling van een oude app (zonder basis) wordt ook gelogd, zonder verzendnummer', last.delta_cents === 100 && last.source === 'telefoon' && last.op === null, JSON.stringify(last));
+}
+{
+  // iemand die offline is toegevoegd en meteen betaalde: bij de eerste verzending
+  await as(IPAD, `insert into public.session_people (id, session_id, name, paid_cents, paid_at) values ('lg-nieuw', 'zomer', 'Nieuw', 700, now())`);
+  await as(IPHONE, `insert into public.session_people (id, session_id, name, paid_cents, paid_at) values ('lg-lid', 'zomer', 'Van een lid', 700, now())`);
+  const a = (await db.query(`select delta_cents, source from public.payment_log where person_id = 'lg-nieuw'`)).rows;
+  const b = (await db.query(`select * from public.payment_log where person_id = 'lg-lid'`)).rows;
+  check('een nieuwe persoon van een beheertelefoon met betaling krijgt een regel; die van een gewoon lid niet (telt niet)', a.length === 1 && a[0].delta_cents === 700 && b.length === 0, JSON.stringify([a, b]));
+}
+{
+  await db.exec(`update public.session_people set paid_cents = paid_cents + 50 where id = 'lg'`);
+  const last = (await rows()).at(-1);
+  check('een wijziging in de SQL-editor wordt ook gelogd, als sql', last.delta_cents === 50 && last.source === 'sql' && last.user_id === null, JSON.stringify(last));
+}
+{
+  const r = await call(R3, 'web_payment_log', ['zomer']);
+  const list = r.rows[0]?.r ?? [];
+  const mine = list.filter((x) => x.person_id === 'lg');
+  check(
+    'recht 3 leest het logboek van een lijst, nieuwste eerst, met e-mail per regel, zonder gebruikers-id of nummer',
+    !r.error && mine.length === (await rows()).length && mine.some((x) => x.email === 'r3@voorbeeld.nl') && mine[0].source === 'sql' && !JSON.stringify(list).includes(R3) && !('op' in mine[0]),
+    r.error?.message ?? JSON.stringify(mine.slice(0, 2))
+  );
+  const a = await call(R2, 'web_payment_log', ['zomer']);
+  const b = await call(R1, 'web_payment_log', ['zomer']);
+  const c = await call(IPHONE, 'web_payment_log', ['zomer']);
+  const d = await call(IPAD, 'web_payment_log', ['zomer']);
+  const e = await call(R3, 'web_payment_log', ['elders']);
+  const g = await call(R3, 'web_payment_log', ['bestaat-niet']);
+  check('recht 1 en 2, een lid, een beheertelefoon, een andere groep en een onbekende lijst: geen toegang', [a, b, c, d, e, g].every((x) => x.error));
+}
+{
+  const before = Number((await one(`select count(*)::int as n from public.payment_log`)).n);
+  const tries = [];
+  for (const uid of [R3, IPAD, IPHONE]) {
+    tries.push(await as(uid, `select * from public.payment_log`));
+    tries.push(await as(uid, `insert into public.payment_log (session_id, person_id, delta_cents, paid_cents_after, source) values ('zomer', 'lg', 1, 1, 'web')`));
+    tries.push(await as(uid, `update public.payment_log set delta_cents = 0`));
+    tries.push(await as(uid, `delete from public.payment_log`));
+  }
+  const after = Number((await one(`select count(*)::int as n from public.payment_log`)).n);
+  check('niemand leest, schrijft, wijzigt of wist het logboek rechtstreeks', before === after && tries.every((t) => t.error || t.rows.length === 0), `${before} -> ${after}`);
+}
+{
+  // wissen van een lijst neemt zijn logboek mee, en gaat niet mis door de trigger
+  await as(IPAD, `select public.create_session('weg', 'WEGGGX', 'Weg', 'event')`);
+  await as(IPAD, `insert into public.session_people (id, session_id, name, paid_cents, paid_at) values ('lg-weg', 'weg', 'X', 100, now())`);
+  const had = Number((await one(`select count(*)::int as n from public.payment_log where session_id = 'weg'`)).n);
+  const del = await as(IPAD, `select public.delete_session('weg')`);
+  const left = Number((await one(`select count(*)::int as n from public.payment_log where session_id = 'weg'`)).n);
+  check('een lijst verwijderen werkt, en neemt zijn logboek mee', had === 1 && !del.error && left === 0, del.error?.message);
 }
 
 console.log(`\n${passed} gelukt, ${failed} mislukt`);

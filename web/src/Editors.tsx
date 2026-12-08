@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { changeItem, changePerson, createItem, errorText, recordPayment } from './api';
+import { changeItem, changePerson, createItem, errorText, loadPaymentLog, recordPayment } from './api';
+import { paidBy, type PaymentLogRow } from './event';
 import {
   itemForm,
   itemPatch,
@@ -15,6 +16,7 @@ import {
   type PersonForm,
 } from './edit';
 import { LEDGER } from '../../src/lib/ledger';
+import { formatDateTime } from '../../src/lib/csv';
 import { centsToInput, formatCents } from '../../src/lib/money';
 import { activePeople, peopleForList, personOutstandingCents, personTotalCents, removedPeople } from '../../src/lib/totals';
 import type { AppEvent, LedgerCategory, MenuItem, Person } from '../../src/lib/types';
@@ -123,8 +125,8 @@ export function PaymentForm({
       <p className="dim small">
         Betaald: {formatCents(person.paidCents)} · openstaand: {formatCents(outstanding)}
         {person.paidAt ? ` · laatste betaling ${new Date(person.paidAt).toLocaleDateString('nl-NL')}` : ''}. Een betaling komt
-        erbij bij wat al betaald was; ook een betaling die een telefoon intussen zelf vastlegde telt mee. De pagina bewaart het
-        totaal en de datum van de laatste betaling, geen lijst van losse betalingen.
+        erbij bij wat al betaald was; ook een betaling die een telefoon intussen zelf vastlegde telt mee. Elke wijziging van
+        het betaalde bedrag komt in het logboek hieronder.
       </p>
       <div className="tools">
         <div className="narrow">
@@ -148,7 +150,75 @@ export function PaymentForm({
         </p>
       ) : null}
       <Feedback message={message} />
+      <PaymentHistory sessionId={sessionId} personId={person.id} version={`${person.paidCents}|${person.paidAt ?? ''}`} />
     </div>
+  );
+}
+
+/**
+ * Wie wanneer wat betaalde of terugboekte bij deze persoon, ook vanaf een telefoon.
+ * `version` verandert als het betaalde bedrag verandert, en dan haalt dit zich opnieuw op.
+ */
+function PaymentHistory({ sessionId, personId, version }: { sessionId: string; personId: string; version: string }) {
+  const [rows, setRows] = useState<PaymentLogRow[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadPaymentLog(sessionId)
+      .then((all) => {
+        if (cancelled) return;
+        setRows(all.filter((row) => row.person_id === personId));
+        setFailed(null);
+      })
+      .catch((error) => !cancelled && setFailed(errorText(error)));
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, personId, version]);
+
+  return (
+    <>
+      <h3 className="gapTop">Betalingslogboek</h3>
+      {failed ? <p className="alert">{failed}</p> : null}
+      {rows === null && !failed ? <p className="dim small">Ophalen…</p> : null}
+      {rows && rows.length === 0 ? (
+        <p className="dim small">
+          Nog niets in het logboek. Het houdt bij wat er verandert vanaf het moment dat het is ingesteld; betalingen van
+          daarvoor staan er niet in.
+        </p>
+      ) : null}
+      {rows && rows.length > 0 ? (
+        <div className="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Wanneer</th>
+                <th className="num">Bedrag</th>
+                <th className="num">Betaald daarna</th>
+                <th>Door</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td>{formatDateTime(Date.parse(row.created_at))}</td>
+                  <td className="num">
+                    {row.delta_cents < 0 ? (
+                      <span className="pill bad">{formatCents(row.delta_cents)}</span>
+                    ) : (
+                      `+${formatCents(row.delta_cents)}`
+                    )}
+                  </td>
+                  <td className="num">{formatCents(row.paid_cents_after)}</td>
+                  <td className="dim">{paidBy(row)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </>
   );
 }
 

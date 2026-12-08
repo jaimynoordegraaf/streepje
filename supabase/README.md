@@ -76,9 +76,14 @@ It replaces `guard_menu` and `guard_people` (the 026 versions) with the same cod
 that only those functions can switch on. Run it after 026. Its test is
 `node supabase/test/web-schrijven.mjs`; `EXTRA_MIGRATIONS=024-web-beheer.sql,027-web-schrijven.sql
 node supabase/test/geen-overschrijven.mjs` proves the 026 behaviour is unchanged with 027 on top.
+`029-web-lijst-zonder-groep.sql` fixes a hole in 024: for a list without a group `web_session_level`
+returned NULL instead of 0, so the `web_*` functions did not refuse. Run it as soon as possible after 024
+(it is independent of 028). Its test is `node supabase/test/web-geen-groep.mjs`.
 `028-web-fase3.sql` is right 3 for the web page: record or reverse a payment (`web_add_payment`, an
 amount added to what was paid, with a unique number per request so a retry is not counted twice), close and
 reopen a list (`web_set_closed`), and manage the group roster (`web_roster*`, `web_section_*`). It replaces
+Every change of `paid_cents`, from the web or a phone, also goes into `payment_log` (nobody reads or writes
+it directly; the page reads it with `web_payment_log`). It replaces
 `guard_session` (the 023 version) with the same code plus the same kind of exception as 027. Run it after
 027. Its test is `node supabase/test/web-fase3.mjs`; `EXTRA_MIGRATIONS=...,028-web-fase3.sql` on
 `lijst-afsluiten.mjs` and `geen-overschrijven.mjs` proves the phone behaviour is unchanged.

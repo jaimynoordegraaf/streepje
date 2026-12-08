@@ -98,7 +98,9 @@ Een adres met recht 3 mag daarnaast:
   bedrag erbij, geen nieuwe stand: ook een betaling die de bar-iPad intussen zelf vastlegde telt mee. Elk verzoek
   heeft een eigen nummer, en een herhaling na een mislukte verzending houdt hetzelfde nummer, zodat een betaling
   die toch was aangekomen niet dubbel telt. Er wordt altijd eerst om bevestiging gevraagd, met naam en bedrag.
-  De pagina bewaart het totaal en de datum van de laatste betaling, geen lijst van losse betalingen.
+  Onder het formulier staat het **betalingslogboek** van die persoon: elke wijziging van het betaalde bedrag, ook
+  vanaf een telefoon, met wanneer, hoeveel, het totaal daarna en wie (e-mailadres of naam van het toestel). Het
+  logboek begint op het moment dat 028 is gedraaid. Als vervolgidee: de app zou het logboek ook kunnen tonen.
 - **Een lijst afsluiten en weer openen**, met de knop naast Open/Afgesloten.
 - **De ledenlijst beheren**, via de knop Ledenlijst bij de groep: namen toevoegen, hernoemen, van speltak
   veranderen, weghalen en terugzetten, en speltakken toevoegen, hernoemen en weghalen. Alleen namen en

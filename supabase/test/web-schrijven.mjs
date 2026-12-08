@@ -69,6 +69,7 @@ await run('025-web-stempel.sql');
 await run('026-geen-overschrijven.sql');
 await run('027-web-schrijven.sql');
 await run('027-web-schrijven.sql');
+await run('029-web-lijst-zonder-groep.sql');
 await db.exec(`grant all on public.group_web_access to authenticated;`);
 
 async function as(uid, sql, params = []) {

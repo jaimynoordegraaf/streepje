@@ -27,8 +27,10 @@ import {
   editPerson,
   editRosterMember,
   fetchEvent,
+  fetchPaymentLog,
   fetchRoster,
   fetchStamp,
+  paidBy,
   PAGE,
   removeSection,
   renameSection,
@@ -87,6 +89,7 @@ await run('025-web-stempel.sql');
 await run('026-geen-overschrijven.sql');
 await run('027-web-schrijven.sql');
 await run('028-web-fase3.sql');
+await run('029-web-lijst-zonder-groep.sql');
 
 async function as(uid: string, sql: string, params: unknown[] = []) {
   await db.exec(`set role authenticated; select set_config('test.uid', '${uid}', false);`);
@@ -373,6 +376,17 @@ console.log('betalingen, afsluiten en ledenlijst');
     refused = true;
   }
   check('meer terugboeken dan er betaald is wordt door de server geweigerd', refused);
+
+  // -- het logboek
+  const log = (await fetchPaymentLog(rpc, 'zomer')).filter((row) => row.person_id === 'p2');
+  check(
+    'het betalingslogboek heeft een regel per echte wijziging, nieuwste eerst, met het e-mailadres',
+    log.length === 2 && log[0].delta_cents === -400 && log[1].delta_cents === 1000 && log.every((row) => row.source === 'web' && paidBy(row) === 'dennis@voorbeeld.nl'),
+    JSON.stringify(log)
+  );
+  check('en het totaal daarna klopt met wat de persoon betaald heeft', log[0].paid_cents_after === after.paidCents - 400);
+  const none = await fetchPaymentLog(async () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.web_payment_log' } }), 'zomer');
+  check('zonder 028 op de server is het logboek leeg in plaats van een fout', none.length === 0);
 
   // -- afsluiten
   await setClosed(rpc, 'zomer', true);
