@@ -109,6 +109,10 @@ Een adres met recht 3 mag daarnaast:
 Strepen weghalen en correcties kunnen hier nooit, in geen enkel recht. De server (`supabase/028-web-fase3.sql`)
 controleert het recht en alle waarden zelf.
 
-## Later
+## Voorraad
 
-De voorraad komt daarna.
+Bij elke groep staat een knop **Voorraad** (migratie `031-voorraad.sql`). Iedereen met een recht ziet daar
+per periode tussen twee tellingen wat er op is tegenover wat er gestreept is, per kolom van de penningmeester,
+met het verschil in euro's, de marge en de export (CSV). Met recht 2 of 3 kun je ook tellen, inkoop en
+afboekingen invoeren, een regel wegstrepen en producten beheren. Een regel wordt nooit aangepast, alleen
+weggestreept; de server zet er het e-mailadres bij. De rekensom is dezelfde als in de app (`src/lib/stock.ts`).

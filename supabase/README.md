@@ -92,6 +92,12 @@ phone with an old copy can no longer undo a payment made on another phone. Run i
 before the app that sends `base` reaches the phones: without the column, that app
 cannot save any edit to people or the menu. Its test is
 `node supabase/test/geen-overschrijven.mjs`.
+`031-voorraad.sql` is the stock of a group next to the turfs: products (each tied to a column of the
+treasurer) and rows that are only ever added (a count, stock in, stock out with a reason, or striking out an
+earlier row). `stock_overview` counts the turfs of every list of the group per column between two counts.
+A group admin, and right 2 or 3 on the web page, may write; right 1 may read; nobody else gets anything, and
+the tables have no policy at all. Run it after 024 and 029. Its test is `node supabase/test/voorraad.mjs`;
+`cd web && npm test` runs the web page's side of it.
 
 `032-lid-weghalen.sql` lets a group admin remove another phone from the group with
 `remove_group_member`, for example the old account of a phone that signed in anew. It also drops
