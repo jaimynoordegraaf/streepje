@@ -469,6 +469,9 @@ export function BeheerPage({ id }: { id?: string }) {
 
       <ScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 48 + bottomInset }}>
+        <IdentityChangeCard
+          advice={identityChangeAdvice(Boolean(group), access === 'group-admin')}
+        />
         {event ? (
           <Card style={{ gap: space.sm }}>
             <Text style={{ color: theme.text, fontSize: 17, fontWeight: '700' }}>

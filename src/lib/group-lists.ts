@@ -158,14 +158,19 @@ export const identityChangeText =
   'Groepsbeheer en beheer van lijsten van vóór die tijd zijn niet meegekomen, want die hangen aan het vorige account van dit toestel. Doet dit toestel nog mee met de groep, dan staat dat hierboven.';
 
 /**
- * Dezelfde melding op het kleine deel van Beheer, voor een toestel dat geen
- * groepsbeheerder (meer) is en het Groep-scherm dus niet in kan.
+ * Dezelfde melding bovenaan Beheer, het kleine en het volledige deel. Vooral voor
+ * een toestel dat geen groepsbeheerder (meer) is en het Groep-scherm dus niet in
+ * kan, maar ook voor een toestel zonder groep, dat het Groep-scherm zonder
+ * melding ziet.
  *
  * Een groepsbeheerder kan een ander toestel nog niet uit de groep halen (er is
  * alleen zelf verlaten, `leave_group`). Daarom vraagt de tekst dat niet: het
  * oude toestel blijft in de groep staan.
  */
-export function identityChangeAdvice(inGroup: boolean): string {
+export function identityChangeAdvice(inGroup: boolean, groupAdmin = false): string {
+  if (inGroup && groupAdmin) {
+    return 'Wat dit toestel eerder mocht, hing aan die vorige aanmelding. Het is nu wel weer groepsbeheerder. Kijk onder Groep of het oude toestel daar nog als groepsbeheerder staat, en trek dat in.';
+  }
   if (!inGroup) {
     return 'Wat dit toestel eerder mocht, zoals het beheer van een lijst, hing aan die vorige aanmelding en is niet meegekomen. Voor de server is dit nu een nieuw toestel.';
   }
