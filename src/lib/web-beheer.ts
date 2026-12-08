@@ -22,10 +22,11 @@ export function looksLikeEmail(text: string): boolean {
 }
 
 /**
- * Wat een adres op de beheerpagina mag. Recht 3 (betalingen, afsluiten, ledenlijst)
- * bestaat in de database maar doet nog niets, dus de app biedt het niet aan.
+ * Wat een adres op de beheerpagina mag. Elk recht omvat de vorige (zie migraties
+ * 024, 027 en 028). Strepen weghalen zit in geen enkel recht: dat blijft op de
+ * telefoon, met de code.
  */
-export type AccessLevel = 1 | 2;
+export type AccessLevel = 1 | 2 | 3;
 
 export const ACCESS_CHOICES: { level: AccessLevel; label: string; hint: string }[] = [
   {
@@ -35,8 +36,13 @@ export const ACCESS_CHOICES: { level: AccessLevel; label: string; hint: string }
   },
   {
     level: 2,
-    label: 'Ook aanpassen',
-    hint: 'Daarnaast het menu en de prijzen van de lijsten aanpassen, en namen hernoemen, van de lijst halen en terugzetten. Streepjes weghalen of betalingen vastleggen kan nooit.',
+    label: 'Aanpassen',
+    hint: 'Daarnaast het menu en de prijzen van de lijsten aanpassen, en namen hernoemen, van de lijst halen en terugzetten. Streepjes weghalen of betalingen vastleggen kan niet.',
+  },
+  {
+    level: 3,
+    label: 'Ook geld',
+    hint: 'Alles hierboven, en betalingen vastleggen en terugboeken, lijsten afsluiten en de ledenlijst beheren. Zonder telefoon en zonder code; elke betaling komt in een logboek met dit e-mailadres. Streepjes weghalen kan nooit.',
   },
 ];
 
@@ -44,12 +50,8 @@ export const ACCESS_CHOICES: { level: AccessLevel; label: string; hint: string }
 export function accessLabel(level: number): string {
   if (level === 1) return 'Kijken en exporteren';
   if (level === 2) return 'Kijken, exporteren, menu en namen aanpassen';
-  return `Recht ${level} (nog niet in gebruik)`;
-}
-
-/** Het andere recht: wie kan aanpassen kan daarna alleen kijken, en andersom. */
-export function otherLevel(level: number): AccessLevel {
-  return level >= 2 ? 1 : 2;
+  if (level === 3) return 'Alles, ook betalingen, afsluiten en ledenlijst';
+  return `Recht ${level}`;
 }
 
 /** De meldingen van de database in gewoon Nederlands. */

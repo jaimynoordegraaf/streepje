@@ -30,7 +30,6 @@ import {
   WEB_BEHEER_URL,
   accessLabel,
   looksLikeEmail,
-  otherLevel,
   webAccessErrorText,
   type AccessLevel,
 } from '@/lib/web-beheer';
@@ -50,6 +49,8 @@ export default function WebAccessScreen() {
   const [email, setEmail] = useState('');
   // Wat het nieuwe adres mag. Begint altijd bij kijken: aanpassen is een bewuste keuze.
   const [level, setLevel] = useState<AccessLevel>(1);
+  // Bij welk gekoppeld adres de keuze openstaat om het recht te wijzigen.
+  const [editing, setEditing] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -98,44 +99,47 @@ export default function WebAccessScreen() {
         setLevel(1);
         await load();
       });
-    // Aanpassen kan het menu en de namen van alle lijsten van de groep veranderen:
-    // eerst bevestigen. Kijken is onschuldig.
-    if (level === 2) confirmEdit(address, submit);
+    // Meer dan kijken kan iets veranderen aan de lijsten van de groep: eerst
+    // bevestigen. Kijken is onschuldig.
+    if (level > 1) confirmRight(address, level, submit);
     else submit();
   };
 
-  /** Vraagt om bevestiging voor het recht om aan te passen. Het venster is een Alert, dus geen modal erbinnen. */
-  const confirmEdit = (address: string, then: () => void) => {
+  /** Vraagt om bevestiging voor aanpassen of geld. Het venster is een Alert, dus geen modal erbinnen. */
+  const confirmRight = (address: string, wanted: AccessLevel, then: () => void) => {
     if (!group) return;
-    Alert.alert(
-      `${address} mag aanpassen?`,
-      `Dit adres kan op de beheerpagina het menu en de prijzen van alle lijsten van ${group.name} aanpassen, en namen hernoemen, van de lijst halen en terugzetten. Streepjes weghalen of betalingen vastleggen kan nooit.`,
-      [
-        { text: 'Annuleren', style: 'cancel' },
-        { text: 'Ja, mag aanpassen', onPress: then },
-      ]
-    );
+    const text =
+      wanted === 3
+        ? `Dit adres kan op de beheerpagina betalingen vastleggen en terugboeken, lijsten afsluiten en de ledenlijst van ${group.name} beheren, en het menu, de prijzen en de namen aanpassen. Zonder telefoon en zonder code. Elke betaling komt in een logboek met dit adres. Streepjes weghalen kan nooit.`
+        : `Dit adres kan op de beheerpagina het menu en de prijzen van alle lijsten van ${group.name} aanpassen, en namen hernoemen, van de lijst halen en terugzetten. Streepjes weghalen of betalingen vastleggen kan niet.`;
+    Alert.alert(wanted === 3 ? `${address} mag ook geld?` : `${address} mag aanpassen?`, text, [
+      { text: 'Annuleren', style: 'cancel' },
+      { text: wanted === 3 ? 'Ja, mag ook geld' : 'Ja, mag aanpassen', onPress: then },
+    ]);
   };
 
-  /** Het recht van een gekoppeld adres omzetten: van kijken naar aanpassen, of terug. */
-  const changeLevel = (item: WebAccess) => {
-    if (!group) return;
-    const next = otherLevel(item.level);
+  /** Het recht van een gekoppeld adres wijzigen. Omhoog vraagt een bevestiging, omlaag ook. */
+  const changeLevel = (item: WebAccess, next: AccessLevel) => {
+    if (!group || next === item.level) {
+      setEditing(null);
+      return;
+    }
     const apply = () =>
       run('Recht wijzigen mislukt', async () => {
         await inviteWebAccess(group.id, item.email, next);
+        setEditing(null);
         await load();
       });
-    if (next === 2) {
-      confirmEdit(item.email, apply);
+    if (next > item.level) {
+      confirmRight(item.email, next, apply);
       return;
     }
     Alert.alert(
-      `${item.email} alleen laten kijken?`,
-      'Dit adres kan daarna niets meer aanpassen, alleen kijken en exporteren. Wat al aangepast is, blijft zoals het is.',
+      `${item.email} minder laten mogen?`,
+      `Dit adres mag daarna: ${accessLabel(next).toLowerCase()}. Wat al aangepast of vastgelegd is, blijft zoals het is.`,
       [
         { text: 'Annuleren', style: 'cancel' },
-        { text: 'Alleen kijken', onPress: apply },
+        { text: 'Ja, wijzigen', onPress: apply },
       ]
     );
   };
@@ -182,9 +186,9 @@ export default function WebAccessScreen() {
         contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 48 + bottomInset }}>
         <Text style={{ color: theme.textDim, fontSize: 13, lineHeight: 19 }}>
           Wie hier staat kan op de beheerpagina inloggen met een link per e-mail en de lijsten van{' '}
-          {group.name} bekijken en exporteren. Met het recht om aan te passen kan een adres ook het
-          menu, de prijzen en de namen wijzigen. Een streep weghalen kan daar nooit; dat blijft op de
-          telefoon, met de code.
+          {group.name} bekijken en exporteren. Met meer rechten kan een adres ook het menu, de prijzen
+          en de namen wijzigen, of betalingen vastleggen. Een streep weghalen kan daar nooit; dat
+          blijft op de telefoon, met de code.
         </Text>
 
         <View style={{ gap: space.sm }}>
@@ -203,41 +207,48 @@ export default function WebAccessScreen() {
                 <View
                   key={item.email}
                   style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: space.md,
                     paddingVertical: space.md,
+                    gap: space.sm,
                     borderTopWidth: index === 0 ? 0 : 1,
                     borderTopColor: theme.border,
                   }}>
-                  <View style={{ flex: 1 }}>
-                    <Text selectable style={{ color: theme.text, fontSize: 15, fontWeight: '600' }}>
-                      {item.email}
-                    </Text>
-                    <Text style={{ color: theme.textDim, fontSize: 12, marginTop: 2 }}>
-                      {accessLabel(item.level)} · {item.claimed ? 'Heeft ingelogd' : 'Nog niet ingelogd'}
-                    </Text>
-                  </View>
-                  <View style={{ alignItems: 'flex-end', gap: space.sm }}>
-                    <Pressable
-                      onPress={() => changeLevel(item)}
-                      disabled={busy}
-                      hitSlop={8}
-                      accessibilityRole="button">
-                      <Text style={{ color: theme.link, fontWeight: '700', fontSize: 14 }}>
-                        {otherLevel(item.level) === 2 ? 'Mag aanpassen' : 'Alleen kijken'}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+                    <View style={{ flex: 1 }}>
+                      <Text selectable style={{ color: theme.text, fontSize: 15, fontWeight: '600' }}>
+                        {item.email}
                       </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => confirmUnlink(item)}
-                      disabled={busy}
-                      hitSlop={8}
-                      accessibilityRole="button">
-                      <Text style={{ color: theme.danger, fontWeight: '700', fontSize: 14 }}>
-                        Ontkoppel
+                      <Text style={{ color: theme.textDim, fontSize: 12, marginTop: 2 }}>
+                        {accessLabel(item.level)} · {item.claimed ? 'Heeft ingelogd' : 'Nog niet ingelogd'}
                       </Text>
-                    </Pressable>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: space.sm }}>
+                      <Pressable
+                        onPress={() => setEditing(editing === item.email ? null : item.email)}
+                        disabled={busy}
+                        hitSlop={8}
+                        accessibilityRole="button">
+                        <Text style={{ color: theme.link, fontWeight: '700', fontSize: 14 }}>
+                          {editing === item.email ? 'Klaar' : 'Recht wijzigen'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => confirmUnlink(item)}
+                        disabled={busy}
+                        hitSlop={8}
+                        accessibilityRole="button">
+                        <Text style={{ color: theme.danger, fontWeight: '700', fontSize: 14 }}>
+                          Ontkoppel
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
+                  {editing === item.email ? (
+                    <Choice<string>
+                      options={ACCESS_CHOICES.map((choice) => ({ value: String(choice.level), label: choice.label }))}
+                      value={String(item.level)}
+                      onChange={(value) => changeLevel(item, Number(value) as AccessLevel)}
+                    />
+                  ) : null}
                 </View>
               ))}
             </Card>
@@ -258,7 +269,7 @@ export default function WebAccessScreen() {
           <Choice<string>
             options={ACCESS_CHOICES.map((choice) => ({ value: String(choice.level), label: choice.label }))}
             value={String(level)}
-            onChange={(value) => setLevel(value === '2' ? 2 : 1)}
+            onChange={(value) => setLevel(Number(value) as AccessLevel)}
           />
           <Text style={{ color: theme.textDim, fontSize: 12, lineHeight: 17 }}>
             {ACCESS_CHOICES.find((choice) => choice.level === level)?.hint}
