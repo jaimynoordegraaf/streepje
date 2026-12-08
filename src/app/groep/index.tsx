@@ -23,9 +23,9 @@ import QRCode from 'react-native-qrcode-svg';
 
 import { useGroupPinGate } from '@/components/group-pin';
 import { PromptModal, whenAlertClosed } from '@/components/modals';
+import { IdentityChangeCard } from '@/components/identity-change-card';
 import { Text } from '@/components/text';
 import { Button, Card, EmptyState, Screen, SectionTitle, useBottomInset } from '@/components/ui';
-import { formatDateTime } from '@/lib/csv';
 import { describeError } from '@/lib/errors';
 import {
   emptyGroupText,
@@ -33,7 +33,6 @@ import {
   groupErrorText,
   groupJoinUrl,
   identityChangeText,
-  identityChangeTitle,
   listPlace,
   listStatusLine,
   notMemberText,
@@ -44,12 +43,7 @@ import {
 } from '@/lib/group-lists';
 import { isAdminDevice } from '@/lib/pin';
 import { newId, newJoinCode, useStore } from '@/lib/store';
-import {
-  clearIdentityChange,
-  isSyncConfigured,
-  readIdentityChange,
-  type IdentityChange,
-} from '@/lib/supabase';
+import { isSyncConfigured } from '@/lib/supabase';
 import {
   addGroupAdmin,
   createGroup,
@@ -173,7 +167,6 @@ function GroupScreen() {
   // Of de server dit toestel nog als lid van de groep kent. Een lege uitkomst is
   // iets anders dan een mislukte vraag; zie groupAccess.
   const [access, setAccess] = useState<GroupAccess>('unknown');
-  const [identityChange, setIdentityChange] = useState<IdentityChange | null>(null);
 
   // Vanaf het welkomstscherm: meteen de naam vragen.
   useEffect(() => {
@@ -215,7 +208,6 @@ function GroupScreen() {
     } finally {
       setLoading(false);
     }
-    setIdentityChange(await readIdentityChange());
   }, [group, deviceName, setGroupAdmin]);
 
   useFocusEffect(
@@ -404,25 +396,7 @@ function GroupScreen() {
               </Card>
             ) : null}
 
-            {identityChange ? (
-              <Card style={{ gap: space.sm }}>
-                <Text style={{ color: theme.text, fontSize: 15, fontWeight: '700' }}>
-                  {identityChangeTitle}
-                </Text>
-                <Text style={{ color: theme.textDim, fontSize: 13, lineHeight: 19 }}>
-                  Op {formatDateTime(identityChange.at)}. {identityChangeText}
-                </Text>
-                <View style={{ alignSelf: 'flex-start' }}>
-                  <SmallButton
-                    title="Begrepen"
-                    onPress={() => {
-                      setIdentityChange(null);
-                      void clearIdentityChange();
-                    }}
-                  />
-                </View>
-              </Card>
-            ) : null}
+            <IdentityChangeCard advice={identityChangeText} />
 
             <Card style={{ gap: space.sm }}>
               <Text style={{ color: theme.text, fontSize: 17, fontWeight: '700' }}>{group.name}</Text>

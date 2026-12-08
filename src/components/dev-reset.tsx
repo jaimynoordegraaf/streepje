@@ -19,7 +19,7 @@ import { Alert, DevSettings, View } from 'react-native';
 import { Text } from '@/components/text';
 import { Button } from '@/components/ui';
 import { useStore } from '@/lib/store';
-import { isSyncConfigured } from '@/lib/supabase';
+import { fakeIdentityChangeForDev, isSyncConfigured } from '@/lib/supabase';
 import { leaveGroup } from '@/lib/sync';
 import { useUpdateFlow, type UpdateStatus } from '@/lib/updates';
 import { space, useTheme } from '@/theme';
@@ -67,6 +67,35 @@ export function DevReset() {
       />
       <Text style={{ color: theme.textDim, fontSize: 12, textAlign: 'center' }}>
         Alleen in de ontwikkelversie
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * Alleen in de ontwikkelversie: de melding "Dit toestel heeft zich opnieuw
+ * aangemeld" oproepen, zonder dat het toestel echt een ander account krijgt. Hij
+ * staat daarna op Beheer (het kleine deel) en op Beheer › Groep.
+ */
+export function DevIdentityChange() {
+  const theme = useTheme();
+
+  if (!__DEV__) return null;
+
+  return (
+    <View style={{ gap: space.xs, marginTop: space.md }}>
+      <Button
+        title="Melding nieuwe aanmelding oefenen"
+        variant="secondary"
+        onPress={() =>
+          void fakeIdentityChangeForDev().then(
+            () => Alert.alert('Melding klaargezet', 'Open Beheer om hem te zien.'),
+            () => {}
+          )
+        }
+      />
+      <Text style={{ color: theme.textDim, fontSize: 12, textAlign: 'center' }}>
+        Het account blijft hetzelfde. Alleen in de ontwikkelversie.
       </Text>
     </View>
   );

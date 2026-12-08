@@ -157,6 +157,21 @@ export const identityChangeTitle = 'Dit toestel heeft zich opnieuw aangemeld';
 export const identityChangeText =
   'Groepsbeheer en beheer van lijsten van vóór die tijd zijn niet meegekomen, want die hangen aan het vorige account van dit toestel. Doet dit toestel nog mee met de groep, dan staat dat hierboven.';
 
+/**
+ * Dezelfde melding op het kleine deel van Beheer, voor een toestel dat geen
+ * groepsbeheerder (meer) is en het Groep-scherm dus niet in kan.
+ *
+ * Een groepsbeheerder kan een ander toestel nog niet uit de groep halen (er is
+ * alleen zelf verlaten, `leave_group`). Daarom vraagt de tekst dat niet: het
+ * oude toestel blijft in de groep staan.
+ */
+export function identityChangeAdvice(inGroup: boolean): string {
+  if (!inGroup) {
+    return 'Wat dit toestel eerder mocht, zoals het beheer van een lijst, hing aan die vorige aanmelding en is niet meegekomen. Voor de server is dit nu een nieuw toestel.';
+  }
+  return 'Wat dit toestel eerder mocht, zoals groepsbeheer, hing aan die vorige aanmelding en is niet meegekomen. Voor de server is dit nu een nieuw toestel; doet het opnieuw mee, dan staat het twee keer in de groep, als oud en als nieuw toestel. Vraag een groepsbeheerder om dit toestel onder Beheer › Groep opnieuw groepsbeheerder te maken. Het oude toestel blijft in de groep staan: weghalen kan de app nog niet.';
+}
+
 /** De melding bij "Opnieuw meedoen" als de groepscode niet meer klopt. */
 export function rejoinErrorText(message: string): string | null {
   if (message.includes('No group with that code')) {

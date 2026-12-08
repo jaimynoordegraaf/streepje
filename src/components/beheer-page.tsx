@@ -33,6 +33,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
 
 import { useBeheerGate, useHoldBeheerOpen } from '@/components/beheer-gate';
+import { IdentityChangeCard } from '@/components/identity-change-card';
 import { PeriodModal } from '@/components/modals';
 import { Text } from '@/components/text';
 import { Button, Card, EmptyState, Screen, SectionTitle, useBottomInset } from '@/components/ui';
@@ -48,6 +49,7 @@ import {
 import { describeError } from '@/lib/errors';
 import { exportChoices, exportLogXlsx, exportTreasurerCsv } from '@/lib/export';
 import {
+  identityChangeAdvice,
   listPlace,
   notMemberText,
   notMemberTitle,
@@ -738,6 +740,8 @@ function SmallBeheer({ access, onEntered }: { access: BeheerAccess; onEntered: (
       <Stack.Screen options={{ title: 'Beheer' }} />
       <ScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 48 + bottomInset }}>
+        {/* Bovenaan: dit is meestal waarom dit toestel hier op het kleine deel staat. */}
+        <IdentityChangeCard advice={identityChangeAdvice(Boolean(group))} />
         {head}
         <View style={{ gap: space.xs }}>
           <SectionTitle>Dit toestel</SectionTitle>

@@ -111,6 +111,17 @@ export async function readIdentityChange(): Promise<IdentityChange | null> {
   }
 }
 
+/**
+ * Alleen in de ontwikkelversie: een wisseling noteren zonder echt een account kwijt
+ * te raken, om de melding te kunnen bekijken. Het "oude" id is nep.
+ */
+export async function fakeIdentityChangeForDev(): Promise<void> {
+  if (!__DEV__) return;
+  const current = (await AsyncStorage.getItem(LAST_USER_KEY)) ?? 'geen';
+  const change: IdentityChange = { from: '00000000-test-oud', to: current, at: Date.now() };
+  await AsyncStorage.setItem(CHANGE_KEY, JSON.stringify(change));
+}
+
 export async function clearIdentityChange(): Promise<void> {
   try {
     await AsyncStorage.removeItem(CHANGE_KEY);
