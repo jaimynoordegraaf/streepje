@@ -103,9 +103,9 @@ export const STEPS: TourStep[] = [
     screen: 'event',
     anchor: ANCHOR.menu,
     title: 'Namen erbij, en Beheer',
-    body: 'Achter de drie puntjes zet je een lid of gast op de lijst. Daaronder staat Beheer, met de code: totalen, logboek en de groep.',
+    body: 'Een lid of gast zet je erbij met Iemand toevoegen, onderaan. Achter de drie puntjes staat Beheer, met de code: totalen, logboek en de groep.',
     memberBody:
-      'Achter de drie puntjes zet je een lid of gast op de lijst. Onder Beheer vind je Alle lijsten, voor een evenement; de rest doet de groepsbeheerder.',
+      'Een lid of gast zet je erbij met Iemand toevoegen, onderaan. Achter de drie puntjes staat Beheer, met Alle lijsten voor een evenement; de rest doet de groepsbeheerder.',
   },
 ];
 

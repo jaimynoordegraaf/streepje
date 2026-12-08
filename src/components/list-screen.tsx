@@ -12,7 +12,7 @@
 
 import { Stack, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { FlatList, PixelRatio, Pressable, View, useWindowDimensions } from 'react-native';
+import { Alert, FlatList, PixelRatio, Pressable, View, useWindowDimensions } from 'react-native';
 
 import { Text } from '@/components/text';
 
@@ -25,7 +25,12 @@ import {
 import { BellIcon } from '@/components/bell';
 import { ListBanner } from '@/components/list-banner';
 import { useListActions } from '@/components/use-list-actions';
-import { GuestModal, MemberPickerModal, SavedPeoplePickerModal } from '@/components/modals';
+import {
+  GuestModal,
+  MemberPickerModal,
+  SavedPeoplePickerModal,
+  whenAlertClosed,
+} from '@/components/modals';
 import { NameSuggestModal, type NameCandidate } from '@/components/name-suggest';
 import { askAboutSameName } from '@/components/same-name';
 import { Tally } from '@/components/tally';
@@ -313,9 +318,29 @@ export function ListScreen({ id }: { id: string }) {
         {/* Boven de knoppen, in de indeling: de namen schuiven er niet door. */}
         <UpdateBar />
         <BottomBar>
+          <View style={{ flex: 1, gap: space.sm }}>
+          {/* Na de eerste naam is de knop van de lege lijst weg, en in een lange
+              lijst schuift alles onder de namen uit beeld. Daarom staat
+              toevoegen hier, altijd zichtbaar, en niet alleen in het menu. */}
+          {people.length > 0 && adders.length > 0 ? (
+            <Button
+              title="+ Iemand toevoegen"
+              variant="secondary"
+              onPress={() =>
+                Alert.alert('Iemand toevoegen', undefined, [
+                  {
+                    text: tab ? 'Lid' : 'Leden',
+                    onPress: () => whenAlertClosed(() => setAdding(tab ? 'name' : 'members')),
+                  },
+                  { text: 'Gast', onPress: () => whenAlertClosed(() => setAdding('guest')) },
+                  { text: 'Annuleren', style: 'cancel' },
+                ])
+              }
+            />
+          ) : null}
           {/* Eén vlak voor de rondleiding, zodat hij naar de twee knoppen
               samen kan wijzen. */}
-          <TourTarget id={ANCHOR.round} style={{ flex: 1, flexDirection: 'row', gap: space.sm }}>
+          <TourTarget id={ANCHOR.round} style={{ flexDirection: 'row', gap: space.sm }}>
             <Button
               title="Tegelijk turven"
               variant="secondary"
@@ -331,6 +356,7 @@ export function ListScreen({ id }: { id: string }) {
               style={{ flex: 1 }}
             />
           </TourTarget>
+          </View>
         </BottomBar>
         </>
       }>
