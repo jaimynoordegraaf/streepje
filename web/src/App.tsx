@@ -5,6 +5,7 @@ import { Groups } from './Groups';
 import { ListView } from './ListView';
 import { Login } from './Login';
 import { Roster } from './Roster';
+import { Stock } from './Stock';
 
 /** Was de link uit de mail verlopen of al gebruikt? Supabase meldt dat in het adres. */
 function linkProblem(): string | null {
@@ -25,6 +26,7 @@ export function App() {
   const [state, setState] = useState<State>({ kind: 'start' });
   const [selected, setSelected] = useState<{ group: WebGroup; session: WebSession } | null>(null);
   const [rosterOf, setRosterOf] = useState<WebGroup | null>(null);
+  const [stockOf, setStockOf] = useState<WebGroup | null>(null);
   const [notice] = useState<string | null>(linkProblem);
 
   const refresh = useCallback(async (email: string) => {
@@ -57,6 +59,7 @@ export function App() {
       } else if (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') {
         setSelected(null);
         setRosterOf(null);
+        setStockOf(null);
         setState({ kind: 'out' });
       }
     });
@@ -104,8 +107,15 @@ export function App() {
         <ListView group={selected.group} session={selected.session} onBack={() => setSelected(null)} />
       ) : rosterOf ? (
         <Roster group={rosterOf} onBack={() => setRosterOf(null)} />
+      ) : stockOf ? (
+        <Stock group={stockOf} onBack={() => setStockOf(null)} />
       ) : (
-        <Groups groups={state.groups} onOpen={(group, session) => setSelected({ group, session })} onRoster={setRosterOf} />
+        <Groups
+          groups={state.groups}
+          onOpen={(group, session) => setSelected({ group, session })}
+          onRoster={setRosterOf}
+          onStock={setStockOf}
+        />
       )}
     </Shell>
   );

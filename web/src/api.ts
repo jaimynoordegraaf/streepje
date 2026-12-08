@@ -32,6 +32,8 @@ import {
   type Stamp,
 } from './event';
 import type { SessionRow } from './rows';
+import { addStock, fetchStock, fetchStockOverview, saveProduct, type StockData } from './voorraad';
+import type { StockMove, StockOverviewPeriod, StockProduct } from '../../src/lib/stock';
 import type { AppEvent } from '../../src/lib/types';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -170,6 +172,15 @@ export const sectionRemove = (groupId: string, id: string) => removeSection((fn,
 export const loadPaymentLog = (sessionId: string): Promise<PaymentLogRow[]> =>
   fetchPaymentLog((fn, args) => db().rpc(fn, args), sessionId);
 
+/** De voorraad van de groep (031). De server controleert het recht nog eens. */
+export const loadStock = (groupId: string): Promise<StockData> => fetchStock((fn, args) => db().rpc(fn, args), groupId);
+export const loadStockOverview = (groupId: string, bounds: number[]): Promise<StockOverviewPeriod[]> =>
+  fetchStockOverview((fn, args) => db().rpc(fn, args), groupId, bounds);
+export const stockAdd = (groupId: string, moves: StockMove[]): Promise<void> =>
+  addStock((fn, args) => db().rpc(fn, args), groupId, moves);
+export const stockSaveProduct = (groupId: string, id: string, patch: Record<string, unknown>): Promise<StockProduct> =>
+  saveProduct((fn, args) => db().rpc(fn, args), groupId, id, patch);
+
 /** De stempel van een lijst: verandert als er iets nieuw is. Zie event.ts. */
 export function loadStamp(sessionId: string): Promise<Stamp> {
   return fetchStamp((fn, args) => db().rpc(fn, args), sessionId);
@@ -197,6 +208,10 @@ export function errorText(error: unknown): string {
   if (/needs a unique number/i.test(message)) return 'Er ging iets mis met dit verzoek. Ververs de pagina en probeer het opnieuw.';
   if (/Name already exists/i.test(message)) return 'Deze naam staat er al.';
   if (/No such (member|section|person)/i.test(message)) return 'Dit staat niet meer op de lijst. Ververs de pagina.';
+  if (/Stock row refused/i.test(message)) return 'De server nam dit niet aan. Controleer de getallen en probeer het opnieuw.';
+  if (/stock_read|stock_overview|stock_add|stock_save_product/i.test(message) && /Could not find the function|PGRST202/i.test(message)) {
+    return 'De server is nog niet ingesteld voor de voorraad (migratie 031 ontbreekt).';
+  }
   if (/Could not find the function|PGRST202/i.test(message)) {
     return 'De server is hier nog niet op ingesteld (migratie 024 ontbreekt).';
   }

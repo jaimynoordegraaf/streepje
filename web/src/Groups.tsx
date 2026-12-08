@@ -7,10 +7,12 @@ export function Groups({
   groups,
   onOpen,
   onRoster,
+  onStock,
 }: {
   groups: WebGroup[];
   onOpen: (group: WebGroup, session: WebSession) => void;
   onRoster: (group: WebGroup) => void;
+  onStock: (group: WebGroup) => void;
 }) {
   if (groups.length === 0) {
     return (
@@ -31,7 +33,7 @@ export function Groups({
       <h2>Je groepen</h2>
       <p className="dim lead">De groepen waar jouw e-mailadres aan gekoppeld is.</p>
       {groups.map((group) => (
-        <GroupBlock key={group.id} group={group} onOpen={onOpen} onRoster={onRoster} />
+        <GroupBlock key={group.id} group={group} onOpen={onOpen} onRoster={onRoster} onStock={onStock} />
       ))}
     </>
   );
@@ -41,10 +43,12 @@ function GroupBlock({
   group,
   onOpen,
   onRoster,
+  onStock,
 }: {
   group: WebGroup;
   onOpen: (group: WebGroup, session: WebSession) => void;
   onRoster: (group: WebGroup) => void;
+  onStock: (group: WebGroup) => void;
 }) {
   const [sessions, setSessions] = useState<WebSession[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -62,7 +66,10 @@ function GroupBlock({
   return (
     <section className="grp">
       <h3>
-        {group.name}
+        {group.name}{' '}
+        <button className="btn small" onClick={() => onStock(group)}>
+          Voorraad
+        </button>
         {group.level >= 3 ? (
           <>
             {' '}
