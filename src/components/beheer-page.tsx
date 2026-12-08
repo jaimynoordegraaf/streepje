@@ -61,6 +61,8 @@ import { isSyncConfigured } from '@/lib/supabase';
 import { joinGroup, setGroupMemberName } from '@/lib/sync';
 import { useStartTour } from '@/lib/tour';
 import { updateLines, useAppUpdate } from '@/lib/updates';
+import { daysUntil } from '@/lib/stock';
+import { useStockSummary } from '@/lib/use-stock';
 import { radius, space, useTheme } from '@/theme';
 
 type Row = {
@@ -167,6 +169,7 @@ export function BeheerPage({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false);
   const [choosingPeriod, setChoosingPeriod] = useState(false);
   const backup = useBackupActions();
+  const stockSummary = useStockSummary();
   const lastBackupAt = useStore((state) => state.lastBackupAt);
   const hasTurfs = useStore((state) =>
     state.events.some((candidate) => !candidate.demo && candidate.entries.length > 0)
@@ -346,6 +349,60 @@ export function BeheerPage({ id }: { id?: string }) {
           hint: event.correctionPin || !isAdminDevice(event) ? undefined : 'Nog geen code ingesteld',
           alert: !event.correctionPin && isAdminDevice(event),
           onPress: go('/event/[id]/setup'),
+        },
+      ],
+    });
+  }
+
+  // De voorraad van de groep (lib/stock.ts, supabase/031-voorraad.sql). Alleen
+  // voor een groepsbeheerder: een gewoon lid komt hier niet eens (beheer-access),
+  // en de database geeft hem ook niets.
+  if (group && isSyncConfigured && access === 'group-admin') {
+    const now = Date.now();
+    const days = daysUntil(stockSummary.boundary, now);
+    const countHint = stockSummary.due
+      ? days > 0
+        ? `Het tertaal eindigt over ${days === 1 ? '1 dag' : `${days} dagen`}: tijd om te tellen`
+        : 'Het tertaal is om: tijd om te tellen'
+      : stockSummary.lastCountAt === null
+        ? 'Nog nooit geteld'
+        : `Laatst geteld ${timeAgo(stockSummary.lastCountAt, now)}`;
+    groups.push({
+      title: 'Voorraad',
+      subtitle: `Van ${group.name}, voor alle lijsten samen`,
+      rows: [
+        {
+          key: 'stock-count',
+          label: 'Tellen',
+          hint: countHint,
+          alert: stockSummary.due,
+          onPress: () => router.push('/voorraad/tellen'),
+        },
+        {
+          key: 'stock-move',
+          label: 'Erbij of eraf',
+          hint: 'Inkoop, of kapot en weg',
+          onPress: () => router.push('/voorraad/erbij'),
+        },
+        {
+          key: 'stock-overview',
+          label: 'Verbruik tegen gestreept',
+          hint:
+            stockSummary.pendingCount > 0
+              ? `${stockSummary.pendingCount} nog te versturen`
+              : 'Per periode, met de export voor de penningmeester',
+          onPress: () => router.push('/voorraad'),
+        },
+        {
+          key: 'stock-products',
+          label: 'Producten',
+          hint:
+            stockSummary.productCount === 0
+              ? 'Nog geen producten: begin hier'
+              : stockSummary.productCount === 1
+                ? '1 product'
+                : `${stockSummary.productCount} producten`,
+          onPress: () => router.push('/voorraad/producten'),
         },
       ],
     });

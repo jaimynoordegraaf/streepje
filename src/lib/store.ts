@@ -12,6 +12,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 import type { RestoreResult } from './backup';
+import type { StockMove, StockOverviewPeriod, StockProduct } from './stock';
 import {
   nextDetailsOp,
   rebaseDetails,
@@ -155,6 +156,23 @@ function pruneEntries(entries: OrderEntry[], personIds: string[], itemIds: strin
   return entries.filter((entry) => people.has(entry.personId) && items.has(entry.itemId));
 }
 
+/**
+ * De voorraad van de groep zoals de server hem het laatst gaf (zie stock.ts en
+ * supabase/031-voorraad.sql). Bewaard zodat de bar-iPad ook offline kan tellen
+ * en het laatste overzicht kan laten zien.
+ */
+export type StoredStock = {
+  groupId: string;
+  /** 2: tellen en invoeren, 1: alleen kijken. */
+  level: number;
+  products: StockProduct[];
+  moves: StockMove[];
+  /** De streepjes per periode tussen de tellingen, en wanneer opgehaald. */
+  overview: StockOverviewPeriod[] | null;
+  overviewAt: number | null;
+  fetchedAt: number;
+};
+
 /** De ledenlijst zoals hij bewaard wordt, met de groep waar hij bij hoort. */
 export type StoredRoster = {
   groupId: string;
@@ -252,6 +270,19 @@ type StoreState = {
    */
   roster: StoredRoster | null;
   setRoster: (roster: StoredRoster | null) => void;
+  /** De voorraad van de groep. Zie `StoredStock`. Alleen voor een groepsbeheerder. */
+  stock: StoredStock | null;
+  setStock: (stock: StoredStock | null) => void;
+  /**
+   * Tellingen, inkoop en afboekingen die op dit toestel zijn ingevoerd en nog niet
+   * bij de server zijn. Ze gaan mee zodra er verbinding is (use-stock.ts). Het id
+   * maakt het toestel zelf, dus twee keer versturen doet niets dubbel. Een nieuw
+   * veld zonder nieuwe opslagversie: een oude opslag krijgt de lege beginwaarde.
+   */
+  stockOutbox: { groupId: string; move: StockMove }[];
+  queueStockMoves: (groupId: string, moves: StockMove[]) => void;
+  /** Uit de wachtrij: wat de server heeft, of nooit zal aannemen. */
+  settleStockOutbox: (ids: string[]) => void;
   /**
    * Namen uit de ledenlijst op een lijst zetten, elk gekoppeld aan zijn id. Wie er
    * al op staat (op id, of met dezelfde naam) wordt overgeslagen.
@@ -744,6 +775,17 @@ export const useStore = create<StoreState>()(
       roster: null,
 
       setRoster: (roster) => set({ roster }),
+
+      stock: null,
+      setStock: (stock) => set({ stock }),
+      stockOutbox: [],
+      queueStockMoves: (groupId, moves) =>
+        set({ stockOutbox: [...get().stockOutbox, ...moves.map((move) => ({ groupId, move }))] }),
+      settleStockOutbox: (ids) => {
+        if (ids.length === 0) return;
+        const done = new Set(ids);
+        set({ stockOutbox: get().stockOutbox.filter((entry) => !done.has(entry.move.id)) });
+      },
 
       addRosterPeople: (eventId, members) =>
         set({

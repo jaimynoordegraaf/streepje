@@ -16,6 +16,7 @@ import { flushLeftovers } from '@/lib/closing';
 import { baseFrom } from '@/lib/details-sync';
 import { newJoinCode, useStore } from '@/lib/store';
 import { isSyncConfigured } from '@/lib/supabase';
+import { flushStockOutbox } from '@/lib/use-stock';
 import {
   attachToGroup,
   fetchGroupSessions,
@@ -133,6 +134,8 @@ export function useGroupSync(syncOnFocus = false) {
       }
 
       await flushLeftovers();
+      // Tellingen en inkoop die offline op dit toestel zijn ingevoerd (use-stock.ts).
+      if (useStore.getState().stockOutbox.length > 0) await flushStockOutbox().catch(() => {});
 
       const known = new Set(useStore.getState().events.map((event) => event.id));
       for (const listing of await fetchGroupSessions(group.id)) {

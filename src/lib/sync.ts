@@ -15,6 +15,15 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
 import type { DetailsOp, DetailsResult } from './details-sync';
+import {
+  moveFromRow,
+  moveToRow,
+  overviewFromRows,
+  productFromRow,
+  type StockMove,
+  type StockOverviewPeriod,
+  type StockProduct,
+} from './stock';
 import { isSettled } from './totals';
 
 import type {
@@ -1137,4 +1146,71 @@ export function subscribeToRoster(groupId: string, onChange: () => void): () => 
   return () => {
     client().removeChannel(channel);
   };
+}
+
+// ---------------------------------------------------------- voorraad ----
+//
+// De voorraad van de groep (supabase/031-voorraad.sql). Alles via functies: de
+// tabellen zelf zijn voor niemand leesbaar. Een gewoon lid krijgt "No access".
+
+/** Producten en regels van de groep, plus het eigen recht (2 schrijven, 1 kijken). */
+export async function fetchStock(
+  groupId: string
+): Promise<{ level: number; products: StockProduct[]; moves: StockMove[] }> {
+  await ensureSignedIn();
+  const { data, error } = await client().rpc('stock_read', { p_group_id: groupId });
+  if (error) throw error;
+  const body = (data ?? {}) as { level?: number; products?: Record<string, unknown>[]; moves?: Record<string, unknown>[] };
+  return {
+    level: Number(body.level ?? 0),
+    products: (body.products ?? []).map(productFromRow),
+    moves: (body.moves ?? []).map(moveFromRow),
+  };
+}
+
+/**
+ * Regels versturen. Het antwoord zegt welke er nu op de server staan (ook als ze
+ * er al stonden) en welke de server nooit zal aannemen; beide mogen uit de
+ * wachtrij. Wat in geen van beide staat, blijft wachten.
+ */
+export async function pushStockMoves(
+  groupId: string,
+  moves: StockMove[]
+): Promise<{ done: string[]; refused: string[] }> {
+  await ensureSignedIn();
+  const { data, error } = await client().rpc('stock_add', {
+    p_group_id: groupId,
+    p_rows: moves.map(moveToRow),
+  });
+  if (error) throw error;
+  const body = (data ?? {}) as { done?: string[]; refused?: string[] };
+  return { done: body.done ?? [], refused: body.refused ?? [] };
+}
+
+/** Een product maken of aanpassen. Alleen de velden in `patch` veranderen. */
+export async function saveStockProduct(
+  groupId: string,
+  id: string,
+  patch: Record<string, unknown>
+): Promise<StockProduct> {
+  await ensureSignedIn();
+  const { data, error } = await client().rpc('stock_save_product', {
+    p_group_id: groupId,
+    p_id: id,
+    p_patch: patch,
+  });
+  if (error) throw error;
+  return productFromRow(data as Record<string, unknown>);
+}
+
+/** De streepjes per kolom tussen elke twee opeenvolgende grenzen. */
+export async function fetchStockOverview(groupId: string, bounds: number[]): Promise<StockOverviewPeriod[]> {
+  if (bounds.length < 2) return [];
+  await ensureSignedIn();
+  const { data, error } = await client().rpc('stock_overview', {
+    p_group_id: groupId,
+    p_bounds: bounds.map((at) => new Date(at).toISOString()),
+  });
+  if (error) throw error;
+  return overviewFromRows(data);
 }

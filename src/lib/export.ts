@@ -13,6 +13,7 @@ import { Share } from 'react-native';
 import { csvRow, formatDate, formatDateTime } from './csv';
 import { buildLogXlsx } from './log-xlsx';
 import { centsToPlainNumber, formatCents } from './money';
+import { buildStockCsv, stockCsvName, type PeriodResult } from './stock';
 import { useStore } from './store';
 import { buildTreasurerCsv, type Period } from './treasurer';
 import {
@@ -313,6 +314,24 @@ export async function exportTreasurerCsv(event: AppEvent, period: Period): Promi
   await Sharing.shareAsync(file.uri, {
     mimeType: 'text/csv',
     dialogTitle: `Penningmeester: ${event.name}`,
+    UTI: 'public.comma-separated-values-text',
+  });
+}
+
+/** Het voorraadbestand van één periode, naar het deelmenu. Zie stock.ts. */
+export async function exportStockCsv(groupName: string, result: PeriodResult): Promise<void> {
+  const file = new File(Paths.cache, stockCsvName(groupName, result));
+  if (file.exists) file.delete();
+  file.create();
+  file.write(`﻿${buildStockCsv(groupName, result)}`);
+
+  if (!(await Sharing.isAvailableAsync())) {
+    throw new Error('Delen is niet beschikbaar op dit apparaat.');
+  }
+
+  await Sharing.shareAsync(file.uri, {
+    mimeType: 'text/csv',
+    dialogTitle: `Voorraad: ${groupName}`,
     UTI: 'public.comma-separated-values-text',
   });
 }
