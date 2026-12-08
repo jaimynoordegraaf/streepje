@@ -26,6 +26,7 @@ import { PromptModal, whenAlertClosed } from '@/components/modals';
 import { IdentityChangeCard } from '@/components/identity-change-card';
 import { Text } from '@/components/text';
 import { Button, Card, EmptyState, Screen, SectionTitle, useBottomInset } from '@/components/ui';
+import { formatDateTime } from '@/lib/csv';
 import { describeError } from '@/lib/errors';
 import {
   emptyGroupText,
@@ -54,6 +55,7 @@ import {
   leaveSession,
   myUserId,
   removeGroupAdmin,
+  removeGroupMember,
   setGroupMemberName,
   type GroupMember,
   type GroupSession,
@@ -286,6 +288,39 @@ function GroupScreen() {
   };
 
   /**
+   * Een ander toestel uit de groep halen (032). Vooral voor het oude account van
+   * een toestel dat zich opnieuw heeft aangemeld: dat account heeft niemand meer,
+   * dus het kan zichzelf niet weghalen. Dit toestel zelf haal je niet weg, dat is
+   * de groep verlaten.
+   */
+  const confirmRemoveMember = (member: GroupMember) => {
+    const name = member.name ?? 'Toestel zonder naam';
+    Alert.alert(
+      `${name} uit de groep halen?`,
+      `Dat toestel ziet daarna de lijsten van de groep niet meer${
+        member.admin ? ' en is geen groepsbeheerder meer' : ''
+      }. Wat het geturfd heeft, blijft staan. Is het het oude account van een toestel dat zich opnieuw heeft aangemeld, dan merkt niemand er iets van. Met de groepscode kan een toestel altijd weer meedoen.`,
+      [
+        { text: 'Annuleren', style: 'cancel' },
+        {
+          text: 'Weghalen',
+          style: 'destructive',
+          onPress: () =>
+            whenAlertClosed(() =>
+              pin.gate(() =>
+                run('Weghalen mislukt', async () => {
+                  if (!group) return;
+                  await removeGroupMember(group.id, member.userId);
+                  await load();
+                })
+              )
+            ),
+        },
+      ]
+    );
+  };
+
+  /**
    * De groep verlaten, en dan ook echt los zijn.
    *
    * Een toestel dat lijsten van de groep ophaalt, meldt zich daar ook bij aan.
@@ -469,24 +504,45 @@ function GroupScreen() {
                   {members.map((member) => {
                     const self = member.userId === meId;
                     const lastAdmin = member.admin && adminCount <= 1;
+                    // Een toestel dat zich opnieuw aanmeldde staat er twee keer in,
+                    // met dezelfde naam. Dan zegt de datum welke de oude is.
+                    const twin =
+                      member.name !== null &&
+                      members.some((other) => other.userId !== member.userId && other.name === member.name);
+                    const status = member.admin
+                      ? 'Groepsbeheerder'
+                      : member.name
+                        ? 'Doet mee'
+                        : 'Doet mee · heeft de nieuwe versie nog niet geopend';
+                    const canToggle = amAdmin && !lastAdmin;
+                    const canRemove = amAdmin && !self;
                     return (
                       <Row
                         key={member.userId}
                         title={`${member.name ?? 'Toestel zonder naam'}${self ? ' (dit toestel)' : ''}`}
                         line={
-                          member.admin
-                            ? 'Groepsbeheerder'
-                            : member.name
-                              ? 'Doet mee'
-                              : 'Doet mee · heeft de nieuwe versie nog niet geopend'
+                          twin && Number.isFinite(member.joinedAt)
+                            ? `${status} · meegedaan ${formatDateTime(member.joinedAt)}`
+                            : status
                         }
                         right={
-                          amAdmin && !lastAdmin ? (
-                            <SmallButton
-                              title={member.admin ? 'Intrekken' : 'Maak beheerder'}
-                              tone={member.admin ? 'danger' : 'link'}
-                              onPress={() => confirmAdmin(member, !member.admin)}
-                            />
+                          canToggle || canRemove ? (
+                            <View style={{ alignItems: 'flex-end', gap: space.sm }}>
+                              {canToggle ? (
+                                <SmallButton
+                                  title={member.admin ? 'Intrekken' : 'Maak beheerder'}
+                                  tone={member.admin ? 'danger' : 'link'}
+                                  onPress={() => confirmAdmin(member, !member.admin)}
+                                />
+                              ) : null}
+                              {canRemove ? (
+                                <SmallButton
+                                  title="Weghalen"
+                                  tone="danger"
+                                  onPress={() => confirmRemoveMember(member)}
+                                />
+                              ) : null}
+                            </View>
                           ) : undefined
                         }
                       />

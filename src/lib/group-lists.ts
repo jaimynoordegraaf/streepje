@@ -89,6 +89,9 @@ export function groupErrorText(message: string): string | null {
   if (message.includes('not in this group')) {
     return 'Dat toestel zit niet (meer) in de groep.';
   }
+  if (message.includes('Use leave_group')) {
+    return 'Dit toestel haal je niet weg, dat is de groep verlaten (onderaan dit scherm).';
+  }
   if (message.includes('Only a group admin')) {
     return 'Alleen een groepsbeheerder kan dit. Misschien is dit toestel net geen groepsbeheerder meer.';
   }
@@ -155,7 +158,7 @@ export function singleAdminAdvice(amAdmin: boolean, adminCount: number, memberCo
 export const identityChangeTitle = 'Dit toestel heeft zich opnieuw aangemeld';
 
 export const identityChangeText =
-  'Groepsbeheer en beheer van lijsten van vóór die tijd zijn niet meegekomen, want die hangen aan het vorige account van dit toestel. Doet dit toestel nog mee met de groep, dan staat dat hierboven.';
+  'Groepsbeheer en beheer van lijsten van vóór die tijd zijn niet meegekomen, want die hangen aan het vorige account van dit toestel. Doet dit toestel nog mee met de groep, dan staat dat hierboven. Staat het oude toestel nog bij Wie doet mee, haal het daar dan weg.';
 
 /**
  * Dezelfde melding bovenaan Beheer, het kleine en het volledige deel. Vooral voor
@@ -163,18 +166,17 @@ export const identityChangeText =
  * kan, maar ook voor een toestel zonder groep, dat het Groep-scherm zonder
  * melding ziet.
  *
- * Een groepsbeheerder kan een ander toestel nog niet uit de groep halen (er is
- * alleen zelf verlaten, `leave_group`). Daarom vraagt de tekst dat niet: het
- * oude toestel blijft in de groep staan.
+ * Het oude toestel weghalen kan een groepsbeheerder bij de toestellen op het
+ * Groep-scherm (`remove_group_member`, migratie 032).
  */
 export function identityChangeAdvice(inGroup: boolean, groupAdmin = false): string {
   if (inGroup && groupAdmin) {
-    return 'Wat dit toestel eerder mocht, hing aan die vorige aanmelding. Het is nu wel weer groepsbeheerder. Kijk onder Groep of het oude toestel daar nog als groepsbeheerder staat, en trek dat in.';
+    return 'Wat dit toestel eerder mocht, hing aan die vorige aanmelding. Het is nu wel weer groepsbeheerder. Staat het oude toestel nog onder Groep, bij Wie doet mee, haal het daar dan weg.';
   }
   if (!inGroup) {
     return 'Wat dit toestel eerder mocht, zoals het beheer van een lijst, hing aan die vorige aanmelding en is niet meegekomen. Voor de server is dit nu een nieuw toestel.';
   }
-  return 'Wat dit toestel eerder mocht, zoals groepsbeheer, hing aan die vorige aanmelding en is niet meegekomen. Voor de server is dit nu een nieuw toestel; doet het opnieuw mee, dan staat het twee keer in de groep, als oud en als nieuw toestel. Vraag een groepsbeheerder om dit toestel onder Beheer › Groep opnieuw groepsbeheerder te maken. Het oude toestel blijft in de groep staan: weghalen kan de app nog niet.';
+  return 'Wat dit toestel eerder mocht, zoals groepsbeheer, hing aan die vorige aanmelding en is niet meegekomen. Voor de server is dit nu een nieuw toestel; doet het opnieuw mee, dan staat het twee keer in de groep, als oud en als nieuw toestel. Vraag een groepsbeheerder om dit toestel onder Beheer › Groep opnieuw groepsbeheerder te maken, en het oude toestel weg te halen.';
 }
 
 /** De melding bij "Opnieuw meedoen" als de groepscode niet meer klopt. */

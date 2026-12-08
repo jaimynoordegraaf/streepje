@@ -93,6 +93,12 @@ before the app that sends `base` reaches the phones: without the column, that ap
 cannot save any edit to people or the menu. Its test is
 `node supabase/test/geen-overschrijven.mjs`.
 
+`032-lid-weghalen.sql` lets a group admin remove another phone from the group with
+`remove_group_member`, for example the old account of a phone that signed in anew. It also drops
+that phone's own sign-ins to lists of the group, except on lists it is an admin of, so no list is
+left without an admin. Run it after 022; until then the app says the server cannot remove phones
+yet. Its test is `node supabase/test/lid-weghalen.mjs`.
+
 To check for group admins who left the group before 022 (they kept write access
 to the member list), paste this read-only query:
 

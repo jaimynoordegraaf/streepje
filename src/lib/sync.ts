@@ -564,6 +564,21 @@ export async function removeGroupAdmin(groupId: string, userId: string): Promise
   if (error) throw error;
 }
 
+/**
+ * Een ander toestel uit de groep halen, bijvoorbeeld het oude account van een
+ * toestel dat zich opnieuw heeft aangemeld. Alleen voor een groepsbeheerder, en
+ * niet voor dit toestel zelf: dat is groep verlaten (032).
+ */
+export async function removeGroupMember(groupId: string, userId: string): Promise<void> {
+  await ensureSignedIn();
+  const { error } = await client().rpc('remove_group_member', { p_group_id: groupId, p_user_id: userId });
+  if (!error) return;
+  if (error.code === 'PGRST202' || error.message.includes('Could not find the function')) {
+    throw new Error('De server kan nog geen toestellen weghalen. De database moet eerst worden bijgewerkt (migratie 032).');
+  }
+  throw error;
+}
+
 // ------------------------------------------------- beheer op het web (024) ----
 
 /** Een e-mailadres dat aan de groep gekoppeld is voor de beheerpagina op het web. */
