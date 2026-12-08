@@ -322,14 +322,15 @@ type StoreState = {
   /**
    * Een rondje: de gever betaalt voor drankjes van anderen.
    *
-   * Elk drankje is een eigen regel (plus één) op de rekening van de gever, met
-   * erbij voor wie het was en bij welk rondje het hoort. Geeft het id van het
-   * rondje terug, of null als er niets is geboekt (afgesloten lijst, lege lijst).
+   * Per drankje één regel op de rekening van de gever, met het aantal als plus,
+   * en erbij bij welk rondje hij hoort. Voor wie staat er niet bij: aan de bar
+   * tik je alleen hoeveel van wat, geen namen. Geeft het id van het rondje
+   * terug, of null als er niets is geboekt (afgesloten lijst, niets gekozen).
    */
   addRound: (
     eventId: string,
     giverId: string,
-    drinks: { personId: string; itemId: string }[]
+    items: { itemId: string; quantity: number }[]
   ) => string | null;
   /**
    * Zet regels die al zijn opgebouwd in het log, in één keer. Alleen voor
@@ -1119,13 +1120,14 @@ export const useStore = create<StoreState>()(
           }),
         }),
 
-      addRound: (eventId, giverId, drinks) => {
+      addRound: (eventId, giverId, items) => {
         const event = get().events.find((candidate) => candidate.id === eventId);
-        if (!event || event.closed || drinks.length === 0) return null;
+        const chosen = items.filter((line) => line.quantity > 0);
+        if (!event || event.closed || chosen.length === 0) return null;
         const roundId = newId();
-        const entries = drinks.map((drink) => ({
-          ...buildEntry(event, get().deviceId, get().deviceName, giverId, drink.itemId, 1),
-          forPersonId: drink.personId,
+        const entries = chosen.map((line) => ({
+          ...buildEntry(event, get().deviceId, get().deviceName, giverId, line.itemId, line.quantity),
+          forPersonId: null,
           roundId,
         }));
         get().commitEntries(eventId, entries);

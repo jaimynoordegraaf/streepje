@@ -1,17 +1,20 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Easing, Platform, Vibration, View } from 'react-native';
+import { Alert, Animated, Easing, FlatList, Platform, Vibration, View } from 'react-native';
 
 import { BellIcon } from '@/components/bell';
-import {
-  OrderPicker,
-  Pill,
-  chosenDrinks,
-  describeDrinks,
-  useOrderPicker,
-} from '@/components/order-picker';
+import { CheckIcon, CrossIcon } from '@/components/icons';
+import { Pill } from '@/components/order-picker';
 import { Text } from '@/components/text';
-import { BottomBar, Button, EmptyState, Screen, SectionTitle } from '@/components/ui';
+import {
+  BottomBar,
+  Button,
+  Card,
+  EmptyState,
+  Screen,
+  SectionTitle,
+  StepButton,
+} from '@/components/ui';
 import { formatCents } from '@/lib/money';
 import { useEvent, useHideAmounts, useStore } from '@/lib/store';
 import { activeMenu } from '@/lib/totals';
@@ -23,8 +26,6 @@ type Rung = {
   giver: string;
   /** "4× Bier, 2× Fris", al uitgeschreven. */
   what: string;
-  people: number;
-  names: string;
   cents: number;
 };
 
@@ -67,15 +68,12 @@ function SwingingBell({ color }: { color: string }) {
 /**
  * Een rondje geven: iemand geeft, de anderen drinken, de gever betaalt.
  *
- * Alles komt op de rekening van de gever, een plus één per drankje. De
- * ontvangers krijgen er niets bij, ook geen regel van nul euro, want dat
- * vervuilt de aantallen voor de penningmeester. Wel onthoudt elke regel voor
- * wie hij was en bij welk rondje hij hoort (zie `addRound` in store.ts), zodat
- * het logboek er één regel van kan maken.
- *
- * Kiezen gaat zoals bij Tegelijk turven (order-picker.tsx): eerst de gever, dan
- * het drankje bovenaan, dan de namen; een ander drankje en weer de namen. Het
- * drankje bij een naam is alleen tekst. Alleen wie betaalt verschilt.
+ * Alles komt op de rekening van de gever. Eerst kies je wie geeft, dan per
+ * drankje hoeveel, met het kruisje en het vinkje zoals op het scherm van een
+ * persoon. Namen van wie er iets krijgt tik je niet aan: aan de bar houdt dat
+ * alleen op, en het geld volgt toch de gever. Elke regel onthoudt bij welk
+ * rondje hij hoort (zie `addRound` in store.ts), zodat het logboek er één
+ * regel van kan maken.
  *
  * Wat dit niet doet is een rondje terugdraaien. Corrigeren gaat zoals overal:
  * per drankje, op het scherm van de gever, met de correctiecode.
@@ -89,9 +87,10 @@ export default function RondjeScreen() {
   const hideAmounts = useHideAmounts();
   // Dezelfde volgorde als de lijst waar je vandaan komt.
   const people = useListOrder(event, false);
-  const picker = useOrderPicker();
 
   const [giverId, setGiverId] = useState<string | null>(null);
+  /** Per drankje hoeveel: itemId -> aantal. */
+  const [counts, setCounts] = useState<Record<string, number>>({});
   const [rung, setRung] = useState<Rung | null>(null);
 
   if (!event) {
@@ -116,26 +115,24 @@ export default function RondjeScreen() {
   const menu = activeMenu(event);
   const giver = people.find((person) => person.id === giverId) ?? null;
 
-  const drinks = chosenDrinks(picker, people, menu);
-  const names = drinks.map(
-    (drink) => people.find((person) => person.id === drink.personId)?.name ?? ''
-  );
-  const cents = drinks.reduce((sum, drink) => sum + drink.item.priceCents, 0);
-  const ready = giver !== null && drinks.length > 0;
+  const chosen = menu
+    .map((item) => ({ item, quantity: counts[item.id] ?? 0 }))
+    .filter((line) => line.quantity > 0);
+  const total = chosen.reduce((sum, line) => sum + line.quantity, 0);
+  const cents = chosen.reduce((sum, line) => sum + line.quantity * line.item.priceCents, 0);
+  /** "4× Bier, 2× Fris", in de volgorde van het menu. */
+  const what = chosen.map((line) => `${line.quantity}× ${line.item.name}`).join(', ');
+  const ready = giver !== null && total > 0;
+  const step = (itemId: string, by: number) =>
+    setCounts((current) => ({ ...current, [itemId]: Math.max(0, (current[itemId] ?? 0) + by) }));
 
   const ring = () => {
     if (!giver) return;
-    const summary: Rung = {
-      giver: giver.name,
-      what: describeDrinks(drinks, menu),
-      people: drinks.length,
-      names: names.join(', '),
-      cents,
-    };
+    const summary: Rung = { giver: giver.name, what, cents };
     const booked = addRound(
       id,
       giver.id,
-      drinks.map((drink) => ({ personId: drink.personId, itemId: drink.item.id }))
+      chosen.map((line) => ({ itemId: line.item.id, quantity: line.quantity }))
     );
     if (booked === null) return;
     // Trillen op een telefoon; een iPad heeft geen trilmotor en doet er niets
@@ -155,7 +152,7 @@ export default function RondjeScreen() {
     const settlesTonight = event.kind === 'event' && giver.billing === 'tonight';
     Alert.alert(
       `Rondje van ${giver.name}?`,
-      `${describeDrinks(drinks, menu)} voor ${names.join(', ')}.` +
+      `${what}.` +
         (hideAmounts
           ? ` Alles komt op de rekening van ${giver.name}.`
           : ` ${formatCents(cents)} komt op de rekening van ${giver.name}.`) +
@@ -196,7 +193,6 @@ export default function RondjeScreen() {
             {rung.what}
           </Text>
           <Text style={{ color: theme.textDim, fontSize: 15, textAlign: 'center', lineHeight: 22 }}>
-            Voor {rung.names}.{'\n'}
             {hideAmounts
               ? `Alles op de rekening van ${rung.giver}.`
               : `${formatCents(rung.cents)} op de rekening van ${rung.giver}.`}
@@ -208,13 +204,24 @@ export default function RondjeScreen() {
 
   const label = !giver
     ? 'Kies eerst wie geeft'
-    : drinks.length === 0
-      ? picker.pick === null
-        ? 'Kies eerst een drankje'
-        : 'Kies voor wie'
+    : total === 0
+      ? 'Kies de drankjes'
       : hideAmounts
-        ? `Luid de bel · ${drinks.length}×`
-        : `Luid de bel · ${drinks.length}× · ${formatCents(cents)}`;
+        ? `Luid de bel · ${total}×`
+        : `Luid de bel · ${total}× · ${formatCents(cents)}`;
+
+  if (people.length === 0) {
+    return (
+      <Screen>
+        <Stack.Screen options={{ title: 'Rondje' }} />
+        <EmptyState
+          title="Nog niemand op deze lijst"
+          hint="Wie een rondje geeft, staat op de lijst. Zet eerst namen erop, via de lijst zelf.">
+          <Button title="Terug naar de lijst" variant="secondary" onPress={() => router.back()} />
+        </EmptyState>
+      </Screen>
+    );
+  }
 
   return (
     <Screen
@@ -231,28 +238,79 @@ export default function RondjeScreen() {
       }>
       <Stack.Screen options={{ title: 'Rondje' }} />
 
-      <OrderPicker
-        picker={picker}
-        people={people}
-        menu={menu}
-        hideAmounts={hideAmounts}
-        top={
-          people.length === 0 ? null : (
-            <>
-              <SectionTitle>Wie geeft</SectionTitle>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-                {people.map((person) => (
-                  <Pill
-                    key={person.id}
-                    label={person.name}
-                    active={person.id === giverId}
-                    onPress={() => setGiverId(person.id === giverId ? null : person.id)}
-                  />
-                ))}
-              </View>
-            </>
-          )
+      <FlatList
+        data={menu}
+        extraData={counts}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={{ padding: space.lg, gap: space.sm, paddingBottom: space.xxl }}
+        ListHeaderComponent={
+          <View style={{ gap: space.sm, marginBottom: space.sm }}>
+            <SectionTitle>Wie geeft</SectionTitle>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+              {people.map((person) => (
+                <Pill
+                  key={person.id}
+                  label={person.name}
+                  active={person.id === giverId}
+                  onPress={() => setGiverId(person.id === giverId ? null : person.id)}
+                />
+              ))}
+            </View>
+            <View style={{ marginTop: space.md }}>
+              <SectionTitle>Wat</SectionTitle>
+            </View>
+          </View>
         }
+        ListEmptyComponent={
+          <EmptyState
+            title="Nog geen drankjes op deze lijst"
+            hint="Een rondje kan pas als er een menu is."
+          />
+        }
+        renderItem={({ item }) => {
+          const quantity = counts[item.id] ?? 0;
+          return (
+            <Card
+              style={{
+                paddingVertical: space.md,
+                borderColor: quantity > 0 ? theme.accent : theme.border,
+                borderWidth: quantity > 0 ? 2 : 1,
+              }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: theme.text, fontSize: 16, fontWeight: '600' }}>
+                    {item.name}
+                  </Text>
+                  {hideAmounts ? null : (
+                    <Text style={{ color: theme.textDim, fontSize: 13, marginTop: 2 }}>
+                      {formatCents(item.priceCents)}
+                    </Text>
+                  )}
+                </View>
+                <StepButton
+                  icon={(color, size) => <CrossIcon size={size} color={color} />}
+                  onPress={() => step(item.id, -1)}
+                  disabled={quantity === 0}
+                />
+                <Text
+                  style={{
+                    color: quantity > 0 ? theme.text : theme.textDim,
+                    fontSize: 20,
+                    fontWeight: '700',
+                    minWidth: 32,
+                    textAlign: 'center',
+                  }}>
+                  {quantity}
+                </Text>
+                <StepButton
+                  icon={(color, size) => <CheckIcon size={size} color={color} />}
+                  tone="accent"
+                  onPress={() => step(item.id, 1)}
+                />
+              </View>
+            </Card>
+          );
+        }}
       />
     </Screen>
   );

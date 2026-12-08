@@ -10,15 +10,15 @@ import type { MenuItem, Person } from '@/lib/types';
 import { radius, space, useTheme } from '@/theme';
 
 /**
- * Een bestelling opnemen, voor Tegelijk turven en voor Rondje.
+ * Een bestelling opnemen, voor Tegelijk turven.
  *
- * Eén manier van kiezen in beide schermen: het drankje kies je bovenaan, daarna
- * tik je de namen aan die dat drankje krijgen. Dan een ander drankje bovenaan
- * en de volgende namen. Een naam houdt het drankje waarmee je hem aantikte; een
- * ander drankje kiezen verandert niets aan wie al is aangevinkt.
+ * Het drankje kies je bovenaan, daarna tik je de namen aan die dat drankje
+ * krijgen. Dan een ander drankje bovenaan en de volgende namen. Een naam houdt
+ * het drankje waarmee je hem aantikte; een ander drankje kiezen verandert niets
+ * aan wie al is aangevinkt. Elke regel komt op de naam zelf.
  *
- * Wat de twee schermen onderscheidt, wie betaalt, zit niet hier. Tegelijk turven
- * boekt elke regel op de naam zelf, Rondje op de gever.
+ * Rondje gebruikt hier alleen de Pill van: daar tik je per drankje een aantal,
+ * zonder namen (zie rondje.tsx).
  */
 
 /** Wie wat krijgt: personId -> itemId. Wie er niet in staat, is niet aangevinkt. */

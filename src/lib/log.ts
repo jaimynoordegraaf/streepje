@@ -179,7 +179,8 @@ export function buildLogLines(event: AppEvent, local?: LocalDevice): LogLine[] {
       person: nameOf(entry.personId),
       kind: entry.delta < 0 ? 'Correctie' : inRound ? 'Rondje' : 'Turf',
       item: itemOf(entry.itemId),
-      forWho: entry.roundId ? nameOf(entry.forPersonId ?? entry.personId) : null,
+      // Een rondje zonder namen laat dit leeg.
+      forWho: entry.roundId && entry.forPersonId ? nameOf(entry.forPersonId) : null,
       quantity: entry.delta,
       unitCents: unit,
       cents: entry.delta * unit,

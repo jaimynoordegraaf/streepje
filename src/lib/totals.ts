@@ -160,7 +160,10 @@ export type Round = {
   deviceName: string | null;
   /** Per drankje hoeveel, in de volgorde van het menu. */
   items: { itemId: string; quantity: number }[];
-  /** Wie een drankje kreeg, elk één keer, de gever zelf meegeteld als hij meedronk. */
+  /**
+   * Wie een drankje kreeg, elk één keer, de gever zelf meegeteld als hij meedronk.
+   * Leeg bij een rondje zonder namen: zo boekt de app ze sinds de plus en min.
+   */
   recipientIds: string[];
   cents: number;
 };
@@ -197,8 +200,8 @@ export function rounds(event: AppEvent): Round[] {
     round.at = Math.min(round.at, entry.createdAt);
     const perItem = counts.get(entry.roundId)!;
     perItem.set(entry.itemId, (perItem.get(entry.itemId) ?? 0) + entry.delta);
-    const recipient = entry.forPersonId ?? entry.personId;
-    if (!round.recipientIds.includes(recipient)) round.recipientIds.push(recipient);
+    const recipient = entry.forPersonId;
+    if (recipient && !round.recipientIds.includes(recipient)) round.recipientIds.push(recipient);
     round.cents += entry.delta * (entry.priceCents ?? menuPrice.get(entry.itemId) ?? 0);
   }
 
@@ -223,7 +226,8 @@ export function roundsFor(
   const received = new Map<string, { giverId: string; quantity: number; itemIds: string[] }>();
   for (const entry of event.entries) {
     if (!entry.roundId || entry.delta <= 0) continue;
-    const recipient = entry.forPersonId ?? entry.personId;
+    // Zonder namen (null) is het gegeven, niet zelf gedronken.
+    const recipient = entry.forPersonId ?? null;
     if (entry.personId === personId && recipient !== personId) gave += entry.delta;
     if (recipient === personId && entry.personId !== personId) {
       const known = received.get(entry.personId) ?? {

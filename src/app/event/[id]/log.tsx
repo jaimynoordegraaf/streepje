@@ -246,7 +246,9 @@ export default function LogScreen() {
       row.kind === 'payment'
         ? 'Stand van nu, geen geschiedenis'
         : row.kind === 'round'
-          ? `${received ? `kreeg van ${row.giver}` : `voor ${row.names}`}${device ? ` · op ${device}` : ''}`
+          ? [received ? `kreeg van ${row.giver}` : row.names ? `voor ${row.names}` : null, device ? `op ${device}` : null]
+              .filter(Boolean)
+              .join(' · ')
           : device
             ? `op ${device}`
             : 'telefoon onbekend';
