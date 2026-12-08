@@ -48,6 +48,11 @@ export type TourStep = {
   anchor: string | null;
   title: string;
   body: string;
+  /**
+   * Voor een toestel dat achter Beheer niet alles mag (zie beheer-access.ts),
+   * als de stap daar iets anders over zegt. Zonder: dezelfde tekst.
+   */
+  memberBody?: string;
 };
 
 /**
@@ -69,31 +74,38 @@ export const ANCHOR = {
  *
  * Eén of twee zinnen per stap. Wie achter de bar staat leest dit staand, met
  * mensen die wachten; alles wat langer is wordt toch doorgetikt.
+ *
+ * Noem alleen wat er op dat moment te zien is. Tikken gaan tijdens de
+ * rondleiding niet door, dus wat pas na een tik verschijnt ("+2 nu", Ongedaan
+ * maken) staat er niet. Wat op een leeg scherm kan staan (hoe je namen of een
+ * menu krijgt) hoort bij dat lege scherm, niet hier.
  */
 export const STEPS: TourStep[] = [
   {
     screen: 'event',
     anchor: ANCHOR.person,
-    title: 'Je streeplijst',
-    body: 'Zo opent de app ook: meteen in je lijst, met iedereen die meedoet. Tik op een naam om voor die persoon te turven. Dit is een voorbeeld; hij verdwijnt zodra de rondleiding klaar is.',
+    title: 'Je streeplijst (voorbeeld)',
+    body: 'Zo opent de app: meteen in de lijst. Tik op een naam om voor die persoon te turven.',
   },
   {
     screen: 'person',
     anchor: ANCHOR.item,
     title: 'Turven is één tik',
-    body: 'Tik op het vinkje voor elke consumptie; het oranje "+2 nu" laat zien wat je deze keer hebt gestreept. Misgetikt? Het kruisje neemt er één terug. Tik op Klaar en het gaat naar het totaal, met onderin nog even Ongedaan maken. Staat het eenmaal vast, dan haalt alleen een beheerder het weg, met de correctiecode.',
+    body: 'Tik op het vinkje voor elk drankje; misgetikt, dan neemt het kruisje er een terug. Met Klaar gaat het op de lijst, en daarna haalt alleen een beheerder nog iets weg.',
   },
   {
     screen: 'event',
     anchor: ANCHOR.round,
-    title: 'Tegelijk turven en een rondje',
-    body: 'Bestelt iemand voor de hele tafel, ieder op zijn eigen rekening? Kies bij Tegelijk turven eerst het drankje en tik daarna de namen aan. Willen anderen iets anders? Kies dan het volgende drankje en tik de volgende namen aan. Geeft iemand een rondje? Kies bij Rondje wie geeft, wat en voor wie, en luid de bel. Alles komt op de rekening van de gever.',
+    title: 'Voor de hele tafel',
+    body: 'Tegelijk turven: kies een drankje en tik de namen aan, ieder op zijn eigen rekening. Rondje: alles op de rekening van wie geeft.',
   },
   {
     screen: 'event',
     anchor: ANCHOR.menu,
-    title: 'Een naam erbij, en de rest',
-    body: 'Achter de drie puntjes zet je bovenaan een naam erbij: een lid of een gast. Daaronder staat Beheer: alles voor de beheerder, zoals totalen, logboek en de groep, achter de beheercode.',
+    title: 'Namen erbij, en Beheer',
+    body: 'Achter de drie puntjes zet je een lid of gast op de lijst. Daaronder staat Beheer, met de code: totalen, logboek en de groep.',
+    memberBody:
+      'Achter de drie puntjes zet je een lid of gast op de lijst. Onder Beheer vind je Alle lijsten, voor een evenement; de rest doet de groepsbeheerder.',
   },
 ];
 

@@ -18,6 +18,7 @@ import {
   TopBar,
   useBottomInset,
 } from '@/components/ui';
+import { canManage, useBeheerAccess } from '@/lib/beheer-access';
 import { formatCents } from '@/lib/money';
 import {
   correctionBlock,
@@ -56,6 +57,9 @@ export default function PersonScreen() {
   const bottomInset = useBottomInset();
   // Het logboek zit achter de beheercode, ook via deze knop.
   const logGate = useAdminGate('Het logboek');
+  // Een lijst zonder menu: de knop ernaar, als dit toestel dat mag.
+  const menuGate = useAdminGate('Menu en prijzen');
+  const manager = canManage(useBeheerAccess());
 
   // Which item is waiting on the PIN, and whether we are asking for it or
   // asking the host to choose one for the first time.
@@ -441,13 +445,29 @@ export default function PersonScreen() {
           }
           ListEmptyComponent={
             <EmptyState
-              title="Dit evenement heeft nog geen menu"
-              hint="Open Beheer in het menu, dan Menu en prijzen, om drankjes en eten toe te voegen."
-            />
+              title="Nog geen drankjes op deze lijst"
+              hint={
+                manager
+                  ? 'Turven kan pas als er een menu is.'
+                  : 'Turven kan pas als er een menu is. Vraag de groepsbeheerder om drankjes toe te voegen.'
+              }>
+              {manager ? (
+                <Button
+                  title="Menu en prijzen"
+                  onPress={() =>
+                    menuGate.gate(() => {
+                      settle();
+                      router.push({ pathname: '/event/[id]/menu-prijzen', params: { id } });
+                    })
+                  }
+                />
+              ) : null}
+            </EmptyState>
           }
         />
 
         {logGate.modal}
+        {menuGate.modal}
 
         <PinModal
           visible={asking !== null}

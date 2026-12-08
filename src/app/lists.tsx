@@ -11,6 +11,7 @@ import { useListActions } from '@/components/use-list-actions';
 import { formatDate } from '@/lib/export';
 import { formatCents } from '@/lib/money';
 import { isAdminDevice } from '@/lib/pin';
+import { canStartLists, useBeheerAccess } from '@/lib/beheer-access';
 import { useHomeList, useStore } from '@/lib/store';
 import { useGroupSync } from '@/lib/use-group-sync';
 import {
@@ -130,6 +131,7 @@ export default function ListsScreen() {
   const setHomeTab = useStore((state) => state.setHomeTab);
   const home = useHomeList();
   const actions = useListActions(home?.id);
+  const mayStart = canStartLists(useBeheerAccess());
 
   // The season tab is where most evenings happen, so the tabs sit at the top,
   // newest first, whether open or closed. Closed events are finished, so they
@@ -151,6 +153,8 @@ export default function ListsScreen() {
       footer={
         <>
           <UpdateBar />
+          {/* Wie geen lijsten mag starten, heeft hier niets onderin. */}
+          {mayStart ? (
           <BottomBar>
             {/* Meedoen gaat via de groep (Beheer › Groep), niet meer per lijst. */}
             {home && isAdminDevice(home) ? (
@@ -172,6 +176,7 @@ export default function ListsScreen() {
               <Button title="Nieuw" onPress={newList.start} style={{ flex: 1 }} />
             )}
           </BottomBar>
+          ) : null}
         </>
       }>
       <Stack.Screen
@@ -191,8 +196,12 @@ export default function ListsScreen() {
         onRefresh={group ? syncGroup : undefined}
         ListEmptyComponent={
           <EmptyState
-            title="Nog niets aangemaakt"
-            hint="Maak een lopende rekening voor de gewone baravonden, of een evenement voor een feest of een weekend weg, en begin met turven."
+            title="Nog geen lijsten"
+            hint={
+              mayStart
+                ? 'Tik op Nieuw: een lopende rekening voor de gewone baravonden, of een evenement voor een feest of een weekend weg.'
+                : 'De lijsten van de groep komen hier vanzelf zodra een groepsbeheerder er een start. Trek naar beneden om op te halen.'
+            }
           />
         }
         renderItem={({ item }) => (

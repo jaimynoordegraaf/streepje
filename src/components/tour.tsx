@@ -17,7 +17,7 @@
  */
 
 import { usePathname, useRouter } from 'expo-router';
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
   Pressable,
@@ -31,6 +31,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/text';
 import { Button, contentMaxWidth } from '@/components/ui';
+import { canManage, useBeheerAccess } from '@/lib/beheer-access';
 import { useStore } from '@/lib/store';
 import { STEPS, useAnchor, useTour, type TourScreen } from '@/lib/tour';
 import { radius, space, useTheme } from '@/theme';
@@ -112,8 +113,28 @@ export function TourOverlay() {
   const next = useTour((state) => state.next);
   const stop = useTour((state) => state.stop);
   const setTourSeen = useStore((state) => state.setTourSeen);
+  const member = !canManage(useBeheerAccess());
 
   const current = STEPS[step];
+
+  /**
+   * Waar de overlay zelf begint, gemeten zoals de knoppen gemeten worden.
+   *
+   * Een knop meldt zijn plek met `measureInWindow`. Op Android met edge-to-edge
+   * telt dat zonder de statusbalk, terwijl de overlay bovenaan het scherm
+   * begint: het gat stond daardoor een statusbalk te hoog, en bij de drie
+   * puntjes lichtte de statusbalk op. Door de overlay op dezelfde manier te
+   * meten en dat eraf te trekken, maakt het niet uit hoe een platform telt.
+   */
+  const rootRef = useRef<View>(null);
+  const [origin, setOrigin] = useState({ x: 0, y: 0 });
+  const measureRoot = useCallback(() => {
+    rootRef.current?.measureInWindow((x, y) => {
+      setOrigin((known) => (known.x === x && known.y === y ? known : { x, y }));
+    });
+  }, []);
+  // Hoog het kaartje is, om te weten of het onder het gat past.
+  const [cardHeight, setCardHeight] = useState(0);
 
   /**
    * Zorg dat het scherm eronder bij de stap hoort.
@@ -171,7 +192,10 @@ export function TourOverlay() {
   };
 
   const last = step === STEPS.length - 1;
-  const rect = current.anchor ? anchors[current.anchor] : undefined;
+  const measured = current.anchor ? anchors[current.anchor] : undefined;
+  const rect = measured
+    ? { ...measured, x: measured.x - origin.x, y: measured.y - origin.y }
+    : undefined;
 
   // Een knop die (nog) niet gemeten is of buiten beeld staat krijgt geen gat.
   // Dan blijft alleen het kaartje over, en dat klopt nog steeds -- beter dan
@@ -189,13 +213,27 @@ export function TourOverlay() {
     : null;
 
   const dim = 'rgba(0, 0, 0, 0.72)';
-  // Het kaartje staat onderaan, tenzij het gat daar zit. Vaste plekken in
-  // plaats van het kaartje overal tegenaan schuiven: op een kleine telefoon
-  // met de tekstgrootte omhoog is dat het enige dat altijd past.
-  const cardAtTop = hole !== null && hole.y + hole.height > height * 0.5;
+  // Het kaartje staat het liefst direct onder het gat. Dan blijft de rest van
+  // het scherm zichtbaar, zoals Klaar onderin bij stap 2. Past het daar niet,
+  // dan onderaan, of bovenaan als het gat in de onderste helft zit: op een
+  // kleine telefoon met de tekstgrootte omhoog is dat het enige dat altijd past.
+  const belowTop = hole ? hole.y + hole.height + space.md : 0;
+  const cardBelow =
+    hole !== null && cardHeight > 0 && belowTop + cardHeight <= height - insets.bottom - space.md;
+  const cardAtTop = !cardBelow && hole !== null && hole.y + hole.height > height * 0.5;
+  const cardPlace = cardBelow
+    ? { top: belowTop }
+    : cardAtTop
+      ? { top: insets.top + space.md }
+      : { bottom: insets.bottom + space.md };
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+    <View
+      ref={rootRef}
+      onLayout={measureRoot}
+      collapsable={false}
+      style={StyleSheet.absoluteFill}
+      pointerEvents="box-none">
       {/* Vangt elke tik op de app eronder. Ligt onder het kaartje, dus de
           knoppen daarvan werken gewoon. */}
       <Pressable style={StyleSheet.absoluteFill} onPress={() => {}} />
@@ -257,9 +295,13 @@ export function TourOverlay() {
           position: 'absolute',
           left: 0,
           right: 0,
-          ...(cardAtTop ? { top: insets.top + space.md } : { bottom: insets.bottom + space.md }),
+          ...cardPlace,
           paddingHorizontal: space.lg,
           alignItems: 'center',
+        }}
+        onLayout={(event) => {
+          const measuredHeight = Math.round(event.nativeEvent.layout.height);
+          if (measuredHeight !== cardHeight) setCardHeight(measuredHeight);
         }}>
         <View
           style={{
@@ -277,7 +319,7 @@ export function TourOverlay() {
               {current.title}
             </Text>
             <Text style={{ color: theme.textDim, fontSize: 15, lineHeight: 22 }}>
-              {current.body}
+              {member && current.memberBody ? current.memberBody : current.body}
             </Text>
           </View>
 

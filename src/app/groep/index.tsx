@@ -159,6 +159,8 @@ export default function GroupScreen() {
   const [makingGroup, setMakingGroup] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  // Op dit scherm zojuist een groep gemaakt: dan staat er wat de volgende stap is.
+  const [justMade, setJustMade] = useState(false);
   const [loading, setLoading] = useState(false);
   // Null zolang de server niet geantwoord heeft: dan weten we het niet, en is
   // "deze lijst is weg" dus ook niet te zeggen.
@@ -456,6 +458,22 @@ export default function GroupScreen() {
               ) : null}
             </Card>
 
+            {/* Net een groep gemaakt, en nog geen lijst: zeg wat nu. Anders staat
+                er alleen een terugpijl, en weet een nieuwe beheerder niet dat de
+                volgende stap een lijst starten is. */}
+            {justMade && !real.some((event) => event.kind === 'tab') ? (
+              <Card style={{ gap: space.sm, borderColor: theme.accent, borderWidth: 2 }}>
+                <Text style={{ color: theme.text, fontSize: 16, fontWeight: '700' }}>
+                  Klaar. Start nu de eerste lijst
+                </Text>
+                <Text style={{ color: theme.textDim, fontSize: 13, lineHeight: 19 }}>
+                  Op het beginscherm start je een lopende rekening voor de gewone baravonden. De
+                  anderen doen mee met de code of de QR hierboven.
+                </Text>
+                <Button title="Naar het begin" onPress={() => router.dismissTo('/')} />
+              </Card>
+            ) : null}
+
             <View style={{ gap: space.sm }}>
               <SectionTitle>Wie doet mee</SectionTitle>
               {members.length === 0 ? (
@@ -665,6 +683,7 @@ export default function GroupScreen() {
             const name = useStore.getState().deviceName;
             if (name) await setGroupMemberName(made.id, name).catch(() => {});
             setShowQr(true);
+            setJustMade(true);
             await load();
           });
         }}

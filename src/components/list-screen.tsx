@@ -31,18 +31,21 @@ import { askAboutSameName } from '@/components/same-name';
 import { Tally } from '@/components/tally';
 import { TourTarget } from '@/components/tour';
 import { UpdateBar } from '@/components/update-bar';
-import { BottomBar, Button, Card, EmptyState, Screen } from '@/components/ui';
+import { BottomBar, Button, Card, EmptyState, LinkButton, Screen } from '@/components/ui';
+import { useAdminGate } from '@/components/use-admin-gate';
+import { canManage, useBeheerAccess } from '@/lib/beheer-access';
 import { guestsOf, guestsUnderHosts, isEventMember } from '@/lib/guests';
 import { formatCents } from '@/lib/money';
 import { findSameName, nameKey } from '@/lib/names';
 import { useWithPending } from '@/lib/pending';
 import { shareLine } from '@/lib/share-status';
 import { useEvent, useStore } from '@/lib/store';
-import { ANCHOR } from '@/lib/tour';
+import { ANCHOR, useTour } from '@/lib/tour';
 import { useListOrder } from '@/lib/use-list-order';
 import { useRoster } from '@/lib/use-roster';
 import { useEventSync } from '@/lib/use-sync';
 import {
+  activeMenu,
   eventInvoiceCents,
   eventOutstandingCents,
   eventPaidCents,
@@ -168,6 +171,13 @@ export function ListScreen({ id }: { id: string }) {
   const ordered = useListOrder(event, true);
   // Voor de knoppen boven een volle of afgesloten lijst (zie list-banner.tsx).
   const listActions = useListActions(id);
+  const group = useStore((state) => state.group);
+  // Wat dit toestel achter Beheer mag: bepaalt of een leeg scherm een knop
+  // naar het menu krijgt, of uitleg wie het doet (zie beheer-access.ts).
+  const manager = canManage(useBeheerAccess());
+  const menuGate = useAdminGate('Menu en prijzen');
+  // Alleen op de voorbeeldlijst van de rondleiding: de naam die hij aanwijst.
+  const tourPersonId = useTour((state) => (state.demoEventId === id ? state.demoPersonId : null));
 
   // The tabs on this phone, to pick members from. The whole list is selected
   // and filtered here, because a selector that returned a fresh array every
@@ -335,6 +345,7 @@ export function ListScreen({ id }: { id: string }) {
 
       <DropdownMenu top={menu.top} items={items} onClose={menu.close} />
       {listActions.modals}
+      {menuGate.modal}
 
       <FlatList
         data={people}
@@ -343,6 +354,30 @@ export function ListScreen({ id }: { id: string }) {
         ListHeaderComponent={
           <View style={{ gap: space.md, marginBottom: space.xs }}>
             <ListBanner event={event} counted={counted} actions={listActions} />
+            {/* Zonder menu kan er niet geturfd worden. Dat moet hier al blijken,
+                niet pas als iemand een naam aantikt. */}
+            {!event.closed && activeMenu(event).length === 0 ? (
+              <Card style={{ gap: space.sm, borderColor: theme.accent, borderWidth: 2 }}>
+                <Text style={{ color: theme.text, fontSize: 16, fontWeight: '700' }}>
+                  Nog geen drankjes op deze lijst
+                </Text>
+                <Text style={{ color: theme.textDim, fontSize: 13, lineHeight: 19 }}>
+                  {manager
+                    ? 'Turven kan pas als er een menu is.'
+                    : 'Turven kan pas als er een menu is. Vraag de groepsbeheerder om drankjes toe te voegen.'}
+                </Text>
+                {manager ? (
+                  <Button
+                    title="Menu en prijzen"
+                    onPress={() =>
+                      menuGate.gate(() =>
+                        router.push({ pathname: '/event/[id]/menu-prijzen', params: { id } })
+                      )
+                    }
+                  />
+                ) : null}
+              </Card>
+            ) : null}
             {/* Op papier stond er geen totaal bij de streepjes. Het staat nog
                 onder Totalen. */}
             {display !== 'bedragen' ? null : (
@@ -357,18 +392,48 @@ export function ListScreen({ id }: { id: string }) {
           </View>
         }
         ListEmptyComponent={
-          <EmptyState
-            title={tab ? 'Nog geen leden' : 'Nog niemand toegevoegd'}
-            hint={
-              event.closed
-                ? undefined
-                : tab
-                ? 'Voeg via het menu (de drie puntjes) de leden van de groep toe en tik daarna op een naam om te turven. Alles gaat op de factuur.'
-                : 'Kies via het menu (de drie puntjes) leden uit de lopende rekening of voeg een gast toe, en tik daarna op een naam om te turven.'
-            }
-          />
+          event.closed ? (
+            <EmptyState title={tab ? 'Nog geen leden' : 'Nog niemand toegevoegd'} />
+          ) : tab ? (
+            // Een lege rekening: de knop staat er zelf, niet alleen in het menu.
+            <EmptyState
+              title="Er staan nog geen namen op deze lijst"
+              hint={
+                fromRoster
+                  ? 'Zet de leden erop. Daarna tik je op een naam om te turven.'
+                  : `Zet de mensen erop. Daarna tik je op een naam om te turven.${
+                      group
+                        ? manager
+                          ? ' Of vul eerst de ledenlijst, bij Beheer › Ledenlijst: dan kies je straks iedereen in één keer.'
+                          : ' Kiezen uit een ledenlijst kan zodra de groepsbeheerder die vult.'
+                        : ' Wie je toevoegt, onthoudt dit toestel voor een volgende lijst.'
+                    }`
+              }>
+              {fromRoster ? (
+                <>
+                  <Button title="Leden uit de ledenlijst" onPress={() => setAdding('members')} />
+                  <LinkButton
+                    title="Iemand die niet op de ledenlijst staat"
+                    onPress={() => setAdding('name')}
+                  />
+                </>
+              ) : (
+                <Button title="Iemand toevoegen" onPress={() => setAdding('name')} />
+              )}
+            </EmptyState>
+          ) : (
+            <EmptyState
+              title="Nog niemand in dit evenement"
+              hint="Leden gaan op de factuur van de penningmeester. Een gast rekent meestal ter plekke af.">
+              <Button
+                title={fromRoster ? 'Leden uit de ledenlijst' : 'Leden uit de lopende rekening'}
+                onPress={() => setAdding('members')}
+              />
+              <Button title="Gast toevoegen" variant="secondary" onPress={() => setAdding('guest')} />
+            </EmptyState>
+          )
         }
-        renderItem={({ item: person, index }) => {
+        renderItem={({ item: person }) => {
           // Een lid telt zijn gasten mee: hun streepjes zijn op zijn factuur.
           // De gast zelf staat er als eigen regel onder, om te zien wie wat dronk.
           const guests = guestsOf(event, person.id, people);
@@ -490,14 +555,28 @@ export function ListScreen({ id }: { id: string }) {
               </Card>
             </Pressable>
           );
-          // De rondleiding wijst de bovenste naam aan om turven op te laten zien.
-          return index === 0 ? <TourTarget id={ANCHOR.person}>{row}</TourTarget> : row;
+          // De rondleiding wijst de naam aan waarvan hij daarna het scherm opent.
+          // Niet de bovenste rij: de lijst staat op alfabet, en dan wees hij Imke
+          // aan en opende hij Sanne.
+          return person.id === tourPersonId ? (
+            <TourTarget id={ANCHOR.person}>{row}</TourTarget>
+          ) : (
+            row
+          );
         }}
       />
 
       <NameSuggestModal
         visible={adding === 'name'}
         candidates={nameCandidates}
+        note={
+          // In een groep zonder ledenlijst komen de voorstellen van dit toestel.
+          group && !fromRoster
+            ? manager
+              ? 'De ledenlijst van de groep is nog leeg. Typ een naam, of vul eerst de ledenlijst bij Beheer › Ledenlijst.'
+              : 'De ledenlijst van de groep is nog leeg. Typ een naam; de groepsbeheerder vult de ledenlijst.'
+            : undefined
+        }
         onCancel={() => setAdding(null)}
         onPick={(candidate) => {
           setAdding(null);
@@ -545,7 +624,9 @@ export function ListScreen({ id }: { id: string }) {
 
       {/* Leden op een evenement komen uit de ledenlijst van de groep, met een
           filter per speltak. Zonder ledenlijst (geen groep, of nog leeg) zoals
-          het was: uit de lopende rekening op dit toestel. */}
+          het was: uit de lopende rekening op dit toestel. Op een lege rekening
+          opent de knop "Leden uit de ledenlijst" dit venster ook, om iedereen
+          in één keer erop te zetten. */}
       <SavedPeoplePickerModal
         visible={adding === 'members' && fromRoster}
         people={rosterMembers}

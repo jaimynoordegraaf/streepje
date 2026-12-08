@@ -1,15 +1,16 @@
 import { Stack, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { Text } from '@/components/text';
 
 import { ListScreen } from '@/components/list-screen';
 import { useNewList } from '@/components/new-list';
 import { DropdownMenu, MenuButton, useDropdown, useGlobalItems } from '@/components/menu';
-import { Button, Screen } from '@/components/ui';
+import { Button, LinkButton, Screen } from '@/components/ui';
 import { UpdateBar } from '@/components/update-bar';
 import { useBackupActions } from '@/components/use-backup';
+import { canStartLists, useBeheerAccess } from '@/lib/beheer-access';
 import { useHomeList, useStore } from '@/lib/store';
 import { isSyncConfigured } from '@/lib/supabase';
 import { useStartTour, useTour } from '@/lib/tour';
@@ -19,11 +20,15 @@ import { space, useTheme } from '@/theme';
 /**
  * De eerste keer: een toestel zonder groep en zonder lijsten.
  *
- * De groep is de basis van streepje, dus daar begint het: meedoen met de groep
- * van de barploeg, of er een maken. Deelnemen aan één lijst met een eigen code
- * bestaat niet meer. Klein eronder kan het ook zonder groep, voor een iPad die
- * op de eerste dag geen verbinding heeft; een lijst van zo'n toestel gaat later
- * met "Zet in de groep" alsnog de groep in.
+ * Iemand die streepje nog nooit heeft gezien, moet hier snappen wat de app is
+ * en wat een groep is, en bij elke knop voor wie hij is. De groep is de basis
+ * van streepje, dus daar begint het: meedoen met de groep van de barploeg, of
+ * er een maken. Klein eronder kan het ook zonder groep, voor een iPad die op de
+ * eerste dag geen verbinding heeft; een lijst van zo'n toestel gaat later met
+ * "Zet in de groep" alsnog de groep in.
+ *
+ * Hier nog geen rondleiding: die begint pas als er een echte lijst op het
+ * beginscherm staat (zie HomeScreen).
  */
 function WelcomeScreen({ onSkip }: { onSkip: () => void }) {
   const theme = useTheme();
@@ -44,33 +49,54 @@ function WelcomeScreen({ onSkip }: { onSkip: () => void }) {
             textAlign: 'center',
             marginBottom: space.md,
           }}>
-          De barploeg werkt in één groep. Doe mee met de groep, dan verschijnen alle lijsten
-          vanzelf op dit toestel.
+          De streeplijst van de bar, op een telefoon of iPad. De barploeg werkt samen in één groep:
+          wat iemand turft, zien de anderen meteen.
         </Text>
         <Button title="Meedoen met een groepscode" onPress={() => router.push('/groep/meedoen')} />
+        <Hint>De code of QR krijg je van de groepsbeheerder.</Hint>
         <Button
           title="Groep maken"
           variant="secondary"
           onPress={() => router.push({ pathname: '/groep', params: { maken: '1' } })}
         />
-        <Text style={{ color: theme.textDim, fontSize: 13, lineHeight: 19, textAlign: 'center' }}>
-          Doet de groep al mee? Scan de QR op een ander toestel, bij Beheer › Groep.
-        </Text>
-        <Pressable onPress={onSkip} hitSlop={10} style={{ alignSelf: 'center', marginTop: space.lg }}>
-          <Text style={{ color: theme.link, fontSize: 14, fontWeight: '600' }}>Zonder groep beginnen</Text>
-        </Pressable>
+        <Hint>Heeft je vereniging nog geen groep? Begin hier.</Hint>
+        <View style={{ marginTop: space.lg, gap: space.xs }}>
+          <LinkButton title="Zonder groep beginnen" onPress={onSkip} />
+          <Hint>Alleen op dit toestel. Later alsnog in een groep kan.</Hint>
+        </View>
       </View>
     </Screen>
   );
 }
 
+/** Een regel uitleg onder een knop. */
+function Hint({ children }: { children: string }) {
+  const theme = useTheme();
+  return (
+    <Text
+      style={{
+        color: theme.textDim,
+        fontSize: 13,
+        lineHeight: 18,
+        textAlign: 'center',
+        marginTop: -space.xs,
+      }}>
+      {children}
+    </Text>
+  );
+}
+
 /**
- * Een telefoon zonder lopende rekening.
+ * Een toestel zonder lopende rekening.
  *
  * Een verse telefoon, of een die alleen evenementen heeft. Met opzet geen
  * rekening die vanzelf wordt aangemaakt: wie met de groep meedoet heeft er
  * anders meteen een lege tweede naast die van de groep. Eén tik op de knop is
  * genoeg om er zelf een te beginnen.
+ *
+ * Mag dit toestel geen lijsten starten (een gewoon lid van een groep, zie
+ * beheer-access.ts), dan zegt het scherm wie dat doet en haalt het de lijsten
+ * van de groep opnieuw op.
  */
 function NoListScreen() {
   const theme = useTheme();
@@ -78,11 +104,12 @@ function NoListScreen() {
   const eventCount = useStore((state) => state.events.filter((event) => !event.demo).length);
   const group = useStore((state) => state.group);
   const createEvent = useStore((state) => state.createEvent);
-  const { shareIntoGroup } = useGroupSync();
+  const { shareIntoGroup, syncGroup, fetching } = useGroupSync();
   const newList = useNewList();
   const menu = useDropdown();
   const items = useGlobalItems();
   const backup = useBackupActions();
+  const mayStart = canStartLists(useBeheerAccess());
   // Alleen voor deze keer: wie "Zonder groep beginnen" kiest, krijgt de vraag
   // bij een volgende start weer, zolang er nog niets is.
   const [skipped, setSkipped] = useState(false);
@@ -90,6 +117,15 @@ function NoListScreen() {
   if (isSyncConfigured && !group && eventCount === 0 && !skipped) {
     return <WelcomeScreen onSkip={() => setSkipped(true)} />;
   }
+
+  const toLists =
+    eventCount > 0 ? (
+      <Button
+        title={eventCount === 1 ? 'Naar je evenement' : `Naar je ${eventCount} lijsten`}
+        variant="secondary"
+        onPress={() => router.push('/lists')}
+      />
+    ) : null;
 
   return (
     <Screen footer={<UpdateBar bottom />}>
@@ -101,60 +137,91 @@ function NoListScreen() {
       />
 
       <View style={{ flex: 1, justifyContent: 'center', padding: space.xl, gap: space.md }}>
-        <Text style={{ color: theme.text, fontSize: 20, fontWeight: '700', textAlign: 'center' }}>
-          Nog geen lopende rekening
-        </Text>
-        <Text
-          style={{
-            color: theme.textDim,
-            fontSize: 15,
-            lineHeight: 22,
-            textAlign: 'center',
-            marginBottom: space.md,
-          }}>
-          {group
-            ? `Begin er een voor de gewone baravonden, waar alles op de factuur van de penningmeester gaat. Hij komt meteen in ${group.name}.`
-            : 'Begin er een voor de gewone baravonden, waar alles op de factuur van de penningmeester gaat.'}
-        </Text>
-        <Button
-          title="Lopende rekening starten"
-          onPress={() => {
-            // De lijst verschijnt vanzelf: het beginscherm kiest de nieuwste
-            // rekening zodra er een is.
-            const id = createEvent('', 'tab');
-            void shareIntoGroup(id);
-          }}
-        />
-        {/* Zonder lijst bestaat Alle lijsten (met Nieuw) nog niet, dus zonder
-            deze knop kon een toestel zonder rekening geen evenement maken. Gaat
-            via dezelfde weg als Nieuw: meteen in de groep, en daarna open. */}
-        <Button title="Evenement maken" variant="secondary" onPress={newList.start} />
-        {isSyncConfigured && !group ? (
-          <Button
-            title="Meedoen met een groep"
-            variant="secondary"
-            onPress={() => router.push('/groep/meedoen')}
-          />
-        ) : null}
-        {/* Een nieuwe iPad die de oude vervangt, begint hier. */}
-        <Button
-          title={backup.busy ? 'Bezig…' : 'Bewaarbestand terugzetten'}
-          variant="secondary"
-          disabled={backup.busy}
-          onPress={() => void backup.restoreFromFile()}
-        />
-        {eventCount > 0 ? (
-          <Button
-            title={eventCount === 1 ? 'Naar je evenement' : `Naar je ${eventCount} lijsten`}
-            variant="secondary"
-            onPress={() => router.push('/lists')}
-          />
-        ) : null}
+        {mayStart ? (
+          <>
+            <Title>Nog geen lijst</Title>
+            <Body>
+              {`Begin met een lopende rekening voor de gewone baravonden: alles gaat op de factuur van de penningmeester.${
+                group ? ` De andere toestellen in ${group.name} zien hem meteen.` : ''
+              }`}
+            </Body>
+            <Button
+              title="Lopende rekening starten"
+              onPress={() => {
+                // De lijst verschijnt vanzelf: het beginscherm kiest de nieuwste
+                // rekening zodra er een is.
+                const id = createEvent('', 'tab');
+                void shareIntoGroup(id);
+              }}
+            />
+            {/* Zonder lijst bestaat Alle lijsten (met Nieuw) nog niet, dus zonder
+                deze knop kon een toestel zonder rekening geen evenement maken. Gaat
+                via dezelfde weg als Nieuw: meteen in de groep, en daarna open. */}
+            <Button title="Evenement maken" variant="secondary" onPress={newList.start} />
+            <Hint>Voor een feest of een weekend weg; betalen kan er ter plekke.</Hint>
+            {isSyncConfigured && !group ? (
+              <Button
+                title="Meedoen met een groep"
+                variant="secondary"
+                onPress={() => router.push('/groep/meedoen')}
+              />
+            ) : null}
+            {toLists}
+            {/* Een nieuwe iPad die de oude vervangt, begint hier. */}
+            <View style={{ marginTop: space.sm }}>
+              <LinkButton
+                title={backup.busy ? 'Bezig…' : 'Bewaarbestand terugzetten'}
+                onPress={() => {
+                  if (!backup.busy) void backup.restoreFromFile();
+                }}
+              />
+            </View>
+          </>
+        ) : (
+          <>
+            <Title>{group ? `Nog geen lijst in ${group.name}` : 'Nog geen lijst'}</Title>
+            <Body>
+              Een lijst start de groepsbeheerder, bijvoorbeeld op de bar-iPad. Zodra er een is, staat
+              hij hier vanzelf.
+            </Body>
+            <Button
+              title={fetching ? 'Ophalen…' : 'Opnieuw ophalen'}
+              disabled={fetching || !group}
+              onPress={() => void syncGroup()}
+            />
+            {toLists}
+          </>
+        )}
       </View>
 
       <DropdownMenu top={menu.top} items={items} onClose={menu.close} />
       {newList.modal}
     </Screen>
+  );
+}
+
+function Title({ children }: { children: string }) {
+  const theme = useTheme();
+  return (
+    <Text style={{ color: theme.text, fontSize: 20, fontWeight: '700', textAlign: 'center' }}>
+      {children}
+    </Text>
+  );
+}
+
+function Body({ children }: { children: string }) {
+  const theme = useTheme();
+  return (
+    <Text
+      style={{
+        color: theme.textDim,
+        fontSize: 15,
+        lineHeight: 22,
+        textAlign: 'center',
+        marginBottom: space.md,
+      }}>
+      {children}
+    </Text>
   );
 }
 
@@ -181,7 +248,11 @@ export default function HomeScreen() {
   useGroupSync(true);
 
   /**
-   * De rondleiding, de eerste keer dat de app opengaat.
+   * De rondleiding, de eerste keer dat er een echte lijst op dit scherm staat.
+   *
+   * Niet al bij het welkom of op het lege scherm: stap 1 zegt "zo opent de
+   * app", en dat klopt pas als hij ook zo opent. Een nieuw toestel ziet dus
+   * eerst het welkom en de groep, en daarna pas de rondleiding.
    *
    * Vanaf hier en niet vanuit de wortel van de app: dit is het eerste scherm
    * dat er staat, dus de navigatie is klaar om ernaartoe te varen. De vlag
@@ -189,8 +260,8 @@ export default function HomeScreen() {
    * krijgt hem de volgende keer nog een keer.
    */
   useEffect(() => {
-    if (!tourSeen) startTour();
-  }, [tourSeen, startTour]);
+    if (!tourSeen && home) startTour();
+  }, [tourSeen, home, startTour]);
 
   /**
    * De voorbeeldlijst van de rondleiding opruimen.

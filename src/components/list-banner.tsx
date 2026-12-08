@@ -44,8 +44,16 @@ export function ListBanner({
     ? admin
       ? 'Tijd voor een nieuwe lijst.'
       : 'Tijd voor een nieuwe lijst. Dat doet een beheerder.'
-    : `Er kan niet meer gestreept worden. Alles is nog te lezen, en betalen en exporteren blijven werken.${
-        next ? ` Er wordt nu gestreept op ${next.name}.` : ''
+    : // Wie hier voor het eerst komt, moet weten wat er nu gebeurt: waar wel
+      // gestreept wordt, of wie de volgende lijst start.
+      `Hier kan niet meer gestreept worden; alles blijft te lezen, en betalen en exporteren werken nog.${
+        next
+          ? ` Er wordt nu gestreept op ${next.name}.`
+          : !tab
+            ? ''
+            : admin
+              ? ' Start de volgende lijst om weer te turven.'
+              : ' Zodra een beheerder de volgende lijst start, opent de app daarin.'
       }`;
 
   return (

@@ -23,6 +23,7 @@ import { ActivityIndicator, Alert, ScrollView, View } from 'react-native';
 import { PromptModal } from '@/components/modals';
 import { Text } from '@/components/text';
 import { Button, Card, Field, Screen, useBottomInset } from '@/components/ui';
+import { canStartLists, useBeheerAccess } from '@/lib/beheer-access';
 import { describeError } from '@/lib/errors';
 import { groupCodeFrom, groupErrorText } from '@/lib/group-lists';
 import { useStore } from '@/lib/store';
@@ -35,6 +36,7 @@ type Fetched = { name: string; state: 'busy' | 'done' | 'later' | 'failed' };
 
 export default function JoinGroupScreen() {
   const theme = useTheme();
+  const mayStart = canStartLists(useBeheerAccess());
   const router = useRouter();
   const params = useLocalSearchParams<{ code?: string }>();
   const bottomInset = useBottomInset();
@@ -124,7 +126,9 @@ export default function JoinGroupScreen() {
           </Text>
           {fetched.length === 0 && !busy ? (
             <Text style={{ color: theme.textDim, fontSize: 14, lineHeight: 20 }}>
-              Er staan nog geen lijsten in de groep. Maak er een, dan zien de anderen hem vanzelf.
+              {mayStart
+                ? 'Er staan nog geen lijsten in de groep. Start er een op het beginscherm, dan zien de anderen hem vanzelf.'
+                : 'Er staan nog geen lijsten in de groep. Zodra de groepsbeheerder er een start, staat hij vanzelf op dit toestel.'}
             </Text>
           ) : (
             fetched.map((row, index) => (

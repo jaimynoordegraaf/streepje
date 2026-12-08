@@ -296,15 +296,47 @@ export function Field({
   );
 }
 
-export function EmptyState({ title, hint }: { title: string; hint?: string }) {
+/**
+ * Een leeg scherm: wat er (nog) niet is, en met `children` de knop om het te
+ * krijgen. Iemand die de app voor het eerst ziet, moet hier zien wat hij doet.
+ */
+export function EmptyState({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  /** Knoppen onder de uitleg, op volle breedte. */
+  children?: ReactNode;
+}) {
   const theme = useTheme();
   return (
     <View style={{ paddingVertical: space.xxl, alignItems: 'center', gap: space.xs }}>
-      <Text style={{ color: theme.text, fontSize: 16, fontWeight: '600' }}>{title}</Text>
+      <Text style={{ color: theme.text, fontSize: 16, fontWeight: '600', textAlign: 'center' }}>
+        {title}
+      </Text>
       {hint ? (
-        <Text style={{ color: theme.textDim, fontSize: 14, textAlign: 'center' }}>{hint}</Text>
+        <Text style={{ color: theme.textDim, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>
+          {hint}
+        </Text>
+      ) : null}
+      {children ? (
+        <View style={{ alignSelf: 'stretch', gap: space.sm, marginTop: space.md }}>{children}</View>
       ) : null}
     </View>
+  );
+}
+
+/** Een knop die eruitziet als een link, voor een tweede keuze onder een gewone knop. */
+export function LinkButton({ title, onPress }: { title: string; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Pressable onPress={onPress} hitSlop={10} style={{ alignSelf: 'center', paddingVertical: space.xs }}>
+      <Text style={{ color: theme.link, fontSize: 14, fontWeight: '600', textAlign: 'center' }}>
+        {title}
+      </Text>
+    </Pressable>
   );
 }
 

@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useRouter } from 'expo-router';
 import { FlatList, Pressable, View } from 'react-native';
 
 import { CheckIcon } from '@/components/icons';
 import { Text } from '@/components/text';
-import { Card, EmptyState, SectionTitle } from '@/components/ui';
+import { Button, Card, EmptyState, SectionTitle } from '@/components/ui';
 import { formatCents } from '@/lib/money';
 import type { MenuItem, Person } from '@/lib/types';
 import { radius, space, useTheme } from '@/theme';
@@ -215,6 +216,7 @@ export function OrderPicker({
   top?: ReactNode;
 }) {
   const theme = useTheme();
+  const router = useRouter();
   const counts = new Map<string, number>();
   for (const person of people) {
     const itemId = picker.choice[person.id];
@@ -285,9 +287,10 @@ export function OrderPicker({
       }
       ListEmptyComponent={
         <EmptyState
-          title="Nog niemand toegevoegd"
-          hint="Voeg eerst mensen toe aan deze lijst."
-        />
+          title="Nog niemand op deze lijst"
+          hint="Dit gaat over de namen op de lijst. Zet eerst namen erop, via de lijst zelf.">
+          <Button title="Terug naar de lijst" variant="secondary" onPress={() => router.back()} />
+        </EmptyState>
       }
       renderItem={({ item: person }) => {
         const taken = menu.find((candidate) => candidate.id === picker.choice[person.id]);

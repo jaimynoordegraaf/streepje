@@ -39,9 +39,12 @@ export function NameSuggestModal({
   onPick,
   onNew,
   onCancel,
+  note,
 }: {
   visible: boolean;
   candidates: NameCandidate[];
+  /** Een regel uitleg onder de titel, bijvoorbeeld dat de ledenlijst nog leeg is. */
+  note?: string;
   onPick: (candidate: NameCandidate) => void;
   /** Een naam die er nog niet is, zoals getypt (zonder dubbele spaties). */
   onNew: (name: string) => void;
@@ -65,6 +68,9 @@ export function NameSuggestModal({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <Backdrop onCancel={onCancel}>
         <Text style={{ color: theme.text, fontSize: 18, fontWeight: '700' }}>Lid toevoegen</Text>
+        {note ? (
+          <Text style={{ color: theme.textDim, fontSize: 13, lineHeight: 19 }}>{note}</Text>
+        ) : null}
 
         <Field
           value={text}

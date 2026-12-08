@@ -266,7 +266,11 @@ export default function RosterScreen() {
         {groups.length === 0 ? (
           <EmptyState
             title="De ledenlijst is nog leeg"
-            hint={admin ? 'Voeg namen toe, of neem ze over van deze telefoon.' : 'Een beheerder vult hem.'}
+            hint={
+              admin
+                ? 'Zet hier de namen van de groep. Elk toestel in de groep kiest daarna leden uit deze lijst, en met speltakken kies je een hele groep in één tik.'
+                : 'Een groepsbeheerder vult hem, hier bij Beheer › Ledenlijst. Tot die tijd typ je bij Lid toevoegen gewoon een naam.'
+            }
           />
         ) : (
           groups.map((entry) => (
