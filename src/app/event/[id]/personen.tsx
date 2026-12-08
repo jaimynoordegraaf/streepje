@@ -26,8 +26,9 @@ import { formatDateTime } from '@/lib/export';
 import { activePeople, removedPeople } from '@/lib/totals';
 import type { Person } from '@/lib/types';
 import { space, useTheme } from '@/theme';
+import { withBeheer } from '@/components/beheer-gate';
 
-export default function PeopleScreen() {
+function PeopleScreen() {
   const theme = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const event = useEvent(id);
@@ -347,3 +348,6 @@ export default function PeopleScreen() {
     </Screen>
   );
 }
+
+/** Alleen via de deur van Beheer; zie components/beheer-gate.tsx. */
+export default withBeheer(PeopleScreen);

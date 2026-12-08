@@ -57,6 +57,7 @@ import type { SessionMember } from '@/lib/types';
 import { fetchIntoDevice, putIntoGroup } from '@/lib/use-group-sync';
 import { useSessionMembers } from '@/lib/use-sync';
 import { radius, space, useTheme } from '@/theme';
+import { withBeheer } from '@/components/beheer-gate';
 
 const errorText = (error: unknown) => {
   const message = describeError(error);
@@ -97,7 +98,7 @@ function Hint({ children, danger }: { children: React.ReactNode; danger?: boolea
   );
 }
 
-export default function GroupListScreen() {
+function GroupListScreen() {
   const theme = useTheme();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -563,3 +564,6 @@ export default function GroupListScreen() {
     </Screen>
   );
 }
+
+/** Alleen via de deur van Beheer; zie components/beheer-gate.tsx. */
+export default withBeheer(GroupListScreen);

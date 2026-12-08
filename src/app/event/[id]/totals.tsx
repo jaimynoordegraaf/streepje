@@ -38,8 +38,9 @@ import {
   roundsFor,
 } from '@/lib/totals';
 import { radius, space, useTheme } from '@/theme';
+import { withBeheer } from '@/components/beheer-gate';
 
-export default function TotalsScreen() {
+function TotalsScreen() {
   const theme = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const event = useEvent(id);
@@ -398,3 +399,6 @@ export default function TotalsScreen() {
     </Screen>
   );
 }
+
+/** Alleen via de deur van Beheer; zie components/beheer-gate.tsx. */
+export default withBeheer(TotalsScreen);

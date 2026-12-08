@@ -514,6 +514,27 @@ export async function fetchGroupMembers(groupId: string): Promise<GroupMember[]>
 }
 
 /**
+ * Of dit toestel nog in de groep zit, en of het er groepsbeheerder van is.
+ *
+ * Leest de eigen rij uit group_members en uit group_admins; elk lid van de groep
+ * mag die tabellen lezen (014, 019). Wie niet (meer) in de groep zit, ziet geen
+ * enkele rij: geen lid en geen groepsbeheerder. Dat gebeurt ook als de aanmelding
+ * van dit toestel is veranderd. Geen verbinding: een fout, en dan blijft het oude
+ * antwoord staan.
+ */
+export async function fetchGroupStanding(groupId: string): Promise<{ member: boolean; admin: boolean }> {
+  const me = await ensureSignedIn();
+  const db = client();
+  const [members, admins] = await Promise.all([
+    db.from('group_members').select('user_id').eq('group_id', groupId).eq('user_id', me).limit(1),
+    db.from('group_admins').select('user_id').eq('group_id', groupId).eq('user_id', me).limit(1),
+  ]);
+  const failure = members.error ?? admins.error;
+  if (failure) throw failure;
+  return { member: (members.data ?? []).length > 0, admin: (admins.data ?? []).length > 0 };
+}
+
+/**
  * Dit toestel een naam geven in de groep, zodat de anderen zien wie er meedoet.
  *
  * Een toestel mag alleen zijn eigen rij wijzigen; dat bewaakt de database

@@ -32,6 +32,7 @@ import { buildLogRows, logInvolves, logSummary, type LogRow } from '@/lib/log';
 import { formatCents } from '@/lib/money';
 import { useEvent } from '@/lib/store';
 import { radius, space, useTheme } from '@/theme';
+import { withBeheer } from '@/components/beheer-gate';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 const clock = (at: number) => {
@@ -136,7 +137,7 @@ function PersonPicker({
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-export default function LogScreen() {
+function LogScreen() {
   const theme = useTheme();
   const params = useLocalSearchParams<{ id: string; personId?: string }>();
   const { id } = params;
@@ -390,3 +391,6 @@ export default function LogScreen() {
     </Screen>
   );
 }
+
+/** Alleen via de deur van Beheer; zie components/beheer-gate.tsx. */
+export default withBeheer(LogScreen);

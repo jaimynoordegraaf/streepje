@@ -16,6 +16,7 @@ import { formatDate } from './csv';
 import { usePending } from './pending';
 import { migrateStoredState, STORE_VERSION, useStore } from './store';
 import { isSyncConfigured } from './supabase';
+import { refreshGroupAdmin } from './beheer-access';
 import { joinGroup } from './sync';
 import { appVersion } from './version';
 
@@ -100,6 +101,9 @@ export async function restoreBackup(backup: Backup): Promise<RestoreOutcome> {
       const group = await joinGroup(summary.group.joinCode);
       useStore.getState().setGroup(group);
       groupJoined = true;
+      // Een nieuw toestel is nog geen groepsbeheerder: een andere groepsbeheerder
+      // maakt het er een, bij Beheer › Groep. Even nakijken wat de server zegt.
+      void refreshGroupAdmin();
     } catch {
       groupJoined = false;
     }

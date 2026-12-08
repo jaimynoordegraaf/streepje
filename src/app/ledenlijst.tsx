@@ -22,6 +22,7 @@ import {
 import type { RosterMember, RosterSection } from '@/lib/types';
 import { useRoster } from '@/lib/use-roster';
 import { space, useTheme } from '@/theme';
+import { withBeheer } from '@/components/beheer-gate';
 
 /**
  * De ledenlijst van de groep: één lijst namen voor alle telefoons.
@@ -30,7 +31,7 @@ import { space, useTheme } from '@/theme';
  * dwingt de database af dat alleen een beheerder van de groep hier iets kan
  * veranderen; op een andere telefoon is dit scherm alleen om te lezen.
  */
-export default function RosterScreen() {
+function RosterScreen() {
   const theme = useTheme();
   const bottomInset = useBottomInset();
   const group = useStore((state) => state.group);
@@ -413,3 +414,6 @@ export default function RosterScreen() {
     </Screen>
   );
 }
+
+/** Alleen via de deur van Beheer; zie components/beheer-gate.tsx. */
+export default withBeheer(RosterScreen);

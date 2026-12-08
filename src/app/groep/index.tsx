@@ -67,6 +67,8 @@ import {
 import { fetchIntoDevice, putIntoGroup } from '@/lib/use-group-sync';
 import type { AppEvent } from '@/lib/types';
 import { radius, space, useTheme } from '@/theme';
+import { withBeheer } from '@/components/beheer-gate';
+import { enterBeheer } from '@/lib/beheer-access';
 
 const errorText = (error: unknown) => {
   const message = describeError(error);
@@ -143,7 +145,7 @@ function SmallButton({ title, onPress, tone = 'link' }: { title: string; onPress
   );
 }
 
-export default function GroupScreen() {
+function GroupScreen() {
   const theme = useTheme();
   const router = useRouter();
   const params = useLocalSearchParams<{ maken?: string }>();
@@ -151,6 +153,7 @@ export default function GroupScreen() {
   const events = useStore((state) => state.events);
   const deviceName = useStore((state) => state.deviceName);
   const setGroup = useStore((state) => state.setGroup);
+  const setGroupAdmin = useStore((state) => state.setGroupAdmin);
   const setShare = useStore((state) => state.setShare);
   const bottomInset = useBottomInset();
   const pin = useGroupPinGate('Groepsbeheerders');
@@ -190,6 +193,13 @@ export default function GroupScreen() {
       const next = groupAccess(true, nextMembers, me);
       setAccess(next);
       setMeId(me);
+      // Meteen ook de stand voor het slot op Beheer (zie beheer-access.ts). Geen
+      // lid meer: dan ook geen groepsbeheerder, dat zegt de server net zo.
+      setGroupAdmin(
+        group.id,
+        next === 'member' && nextMembers.some((member) => member.userId === me && member.admin),
+        next === 'member'
+      );
       if (next === 'member') {
         setListings(nextListings);
         setMembers(nextMembers);
@@ -206,7 +216,7 @@ export default function GroupScreen() {
       setLoading(false);
     }
     setIdentityChange(await readIdentityChange());
-  }, [group, deviceName]);
+  }, [group, deviceName, setGroupAdmin]);
 
   useFocusEffect(
     useCallback(() => {
@@ -680,6 +690,10 @@ export default function GroupScreen() {
           run('Groep maken mislukt', async () => {
             const made = await createGroup(newId(), trimmed, newJoinCode());
             setGroup(made);
+            // Wie de groep maakt, is er groepsbeheerder van (019). Hij staat al
+            // in Beheer, dus hij blijft binnen.
+            setGroupAdmin(made.id, true, true);
+            enterBeheer();
             const name = useStore.getState().deviceName;
             if (name) await setGroupMemberName(made.id, name).catch(() => {});
             setShowQr(true);
@@ -694,3 +708,6 @@ export default function GroupScreen() {
     </Screen>
   );
 }
+
+/** Alleen via de deur van Beheer; zie components/beheer-gate.tsx. */
+export default withBeheer(GroupScreen);

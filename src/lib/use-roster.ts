@@ -18,6 +18,7 @@ export function useRoster(): { roster: StoredRoster | null; refresh: () => Promi
   const group = useStore((state) => state.group);
   const stored = useStore((state) => state.roster);
   const setRoster = useStore((state) => state.setRoster);
+  const setGroupAdmin = useStore((state) => state.setGroupAdmin);
   const groupId = group?.id ?? null;
 
   const refresh = useCallback(async () => {
@@ -25,10 +26,13 @@ export function useRoster(): { roster: StoredRoster | null; refresh: () => Promi
     try {
       const fresh = await fetchRoster(groupId);
       setRoster({ groupId, ...fresh, fetchedAt: Date.now() });
+      // Dezelfde vraag zegt ook of dit toestel groepsbeheerder is; ook als dat
+      // net verandert, want hier wordt naar group_admins geluisterd.
+      setGroupAdmin(groupId, fresh.admin);
     } catch {
       // Geen bereik, of de migratie is nog niet gedraaid: wat er al stond blijft.
     }
-  }, [groupId, setRoster]);
+  }, [groupId, setRoster, setGroupAdmin]);
 
   useFocusEffect(
     useCallback(() => {

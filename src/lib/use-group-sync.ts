@@ -11,6 +11,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 
+import { refreshGroupAdmin } from '@/lib/beheer-access';
 import { flushLeftovers } from '@/lib/closing';
 import { baseFrom } from '@/lib/details-sync';
 import { newJoinCode, useStore } from '@/lib/store';
@@ -122,6 +123,8 @@ export function useGroupSync(syncOnFocus = false) {
     try {
       const { events, deviceName } = useStore.getState();
       if (deviceName) await setGroupMemberName(group.id, deviceName).catch(() => {});
+      // Of dit toestel groepsbeheerder is, voor het slot op Beheer (beheer-access.ts).
+      await refreshGroupAdmin();
 
       for (const event of events) {
         if (event.groupPending && !event.groupId && !event.demo) {

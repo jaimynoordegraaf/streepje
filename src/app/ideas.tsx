@@ -24,8 +24,9 @@ import { isSyncConfigured } from '@/lib/supabase';
 import { deleteIdea, fetchIdeas, submitIdea, type Idea } from '@/lib/sync';
 import { appVersion } from '@/lib/version';
 import { space, useTheme } from '@/theme';
+import { withBeheer } from '@/components/beheer-gate';
 
-export default function IdeasScreen() {
+function IdeasScreen() {
   const theme = useTheme();
   const group = useStore((state) => state.group);
   const deviceName = useStore((state) => state.deviceName);
@@ -177,3 +178,6 @@ export default function IdeasScreen() {
     </Screen>
   );
 }
+
+/** Alleen via de deur van Beheer; zie components/beheer-gate.tsx. */
+export default withBeheer(IdeasScreen);

@@ -10,6 +10,7 @@ import { Button, Card, EmptyState, Screen, SectionTitle, useBottomInset } from '
 import { useStore } from '@/lib/store';
 import type { SavedPerson, Section } from '@/lib/types';
 import { space, useTheme } from '@/theme';
+import { withBeheer } from '@/components/beheer-gate';
 
 /**
  * Waar een nieuwe lijst mee begint: het menu, de speltakken en de vaste namen.
@@ -18,7 +19,7 @@ import { space, useTheme } from '@/theme';
  * duwden daar de rest ver naar beneden. Wat hier verandert raakt de lijsten die
  * al bestaan niet; het menu van een lijst zelf staat onder Deze lijst.
  */
-export default function NewListsScreen() {
+function NewListsScreen() {
   const theme = useTheme();
   const defaultMenu = useStore((state) => state.defaultMenu);
   const addDefaultItem = useStore((state) => state.addDefaultItem);
@@ -240,3 +241,6 @@ export default function NewListsScreen() {
     </Screen>
   );
 }
+
+/** Alleen via de deur van Beheer; zie components/beheer-gate.tsx. */
+export default withBeheer(NewListsScreen);

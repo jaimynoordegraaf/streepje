@@ -194,6 +194,18 @@ type StoreState = {
    */
   groupPin: PinRecord | null;
   /**
+   * Of dit toestel groepsbeheerder is, zoals de server het het laatst zei.
+   *
+   * Beheer is in een groep alleen voor groepsbeheerders (zie beheer-access.ts).
+   * De bar-iPad is vaak offline, dus het laatste antwoord wordt bewaard en geldt
+   * tot de server iets anders zegt. Null zolang het nog nooit is nagekeken; dan
+   * krijgt het toestel alleen het kleine deel van Beheer. Hoort bij de groep:
+   * een andere groep, of geen, gooit het weg. De server bewaakt zelf wat een
+   * groepsbeheerder mag (022); een oud antwoord hier opent dus geen deur op de
+   * server.
+   */
+  groupAdmin: { groupId: string; admin: boolean; member: boolean; checkedAt: number } | null;
+  /**
    * Of de rondleiding al een keer voorbij is gekomen.
    *
    * Hij hoort bij de telefoon en niet bij een lijst, dus hij staat hier en niet
@@ -368,6 +380,11 @@ type StoreState = {
   /** De groep van deze telefoon, of null na het verlaten ervan. */
   setGroup: (group: { id: string; name: string; joinCode: string } | null) => void;
   setGroupPin: (pin: PinRecord | null) => void;
+  /**
+   * Wat de server net zei over groepsbeheer van dit toestel. Zie `groupAdmin`.
+   * Zonder `member` blijft de vorige stand van het lidmaatschap staan.
+   */
+  setGroupAdmin: (groupId: string, admin: boolean, member?: boolean) => void;
   /** Onthoud dat een lijst bij een groep hoort. De server beslist dat. */
   setEventGroup: (eventId: string, groupId: string | null) => void;
   /** Een lijst moet nog de groep in zodra er verbinding is. Zie use-group-sync.ts. */
@@ -454,7 +471,7 @@ type StoreState = {
 };
 
 /** De versie van de opslag. Omhoog bij elke stap in migrateStoredState. */
-export const STORE_VERSION = 17;
+export const STORE_VERSION = 18;
 
 /**
  * Version 1 stored a running count per person per item. Version 2 stores
@@ -699,6 +716,12 @@ export function migrateStoredState(persisted: unknown, fromVersion: number): unk
     );
   }
 
+  if (fromVersion < 18) {
+    // Beheer hangt in een groep aan groepsbeheer. Nog niet nagekeken: het
+    // toestel haalt het op zodra er verbinding is.
+    state.groupAdmin = null;
+  }
+
   return state;
 }
 
@@ -709,6 +732,7 @@ export const useStore = create<StoreState>()(
       deviceName: null,
       group: null,
       groupPin: null,
+      groupAdmin: null,
       tourSeen: false,
       homeTabId: null,
       homeChosenAt: null,
@@ -1232,11 +1256,21 @@ export const useStore = create<StoreState>()(
 
       setDeviceName: (deviceName) => set({ deviceName: deviceName.trim() || null }),
 
-      // Een andere groep (of geen) neemt de code van de vorige niet mee.
+      // Een andere groep (of geen) neemt de code en de stand van de vorige niet mee.
       setGroup: (group) =>
-        set(group?.id === get().group?.id ? { group } : { group, groupPin: null }),
+        set(
+          group?.id === get().group?.id ? { group } : { group, groupPin: null, groupAdmin: null }
+        ),
 
       setGroupPin: (groupPin) => set({ groupPin }),
+
+      setGroupAdmin: (groupId, admin, member) => {
+        // Een antwoord over een groep waar dit toestel intussen niet meer in zit.
+        if (get().group?.id !== groupId) return;
+        const before = get().groupAdmin;
+        const wasMember = before?.groupId === groupId ? before.member : true;
+        set({ groupAdmin: { groupId, admin, member: member ?? wasMember, checkedAt: Date.now() } });
+      },
 
       setEventGroup: (eventId, groupId) =>
         set({
@@ -1534,17 +1568,21 @@ export function useHomeList(): AppEvent | undefined {
  * code heeft.
  */
 export function useCodeList(): AppEvent | undefined {
-  const home = useHomeList();
-  const guarded = useStore((state) => {
-    let found: AppEvent | undefined;
-    for (const event of state.events) {
-      if (event.kind !== 'tab' || event.demo || !event.correctionPin) continue;
-      if (!isAdminDevice(event)) continue;
-      if (!found || event.createdAt > found.createdAt) found = event;
-    }
-    return found;
-  });
+  return useStore(pickCodeList);
+}
+
+/** Dezelfde keuze als `useCodeList`, buiten een scherm: op het moment van een tik. */
+export function pickCodeList(
+  state: Pick<StoreState, 'events' | 'homeTabId' | 'homeChosenAt'>
+): AppEvent | undefined {
+  const home = pickHomeList(state.events, state.homeTabId, state.homeChosenAt);
   if (!home || (isAdminDevice(home) && home.correctionPin)) return home;
+  let guarded: AppEvent | undefined;
+  for (const event of state.events) {
+    if (event.kind !== 'tab' || event.demo || !event.correctionPin) continue;
+    if (!isAdminDevice(event)) continue;
+    if (!guarded || event.createdAt > guarded.createdAt) guarded = event;
+  }
   return guarded ?? home;
 }
 

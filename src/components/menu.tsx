@@ -10,9 +10,9 @@
  * platforms hetzelfde, inclusief de terugknop van Android die hem sluit.
  *
  * Het menu heeft twee lagen. Wat de barploeg nodig heeft staat bovenaan en is
- * open. Daaronder staat één item, Beheer, achter de beheercode (zie `gate` in
- * DropdownMenu). Totalen, logboek, delen, deze lijst, dit toestel en alle lijsten
- * staan op de Beheer-pagina (components/beheer-page.tsx).
+ * open. Daaronder staat één item, Beheer, achter de beheercode (zie
+ * components/beheer-gate.tsx). Totalen, logboek, delen, deze lijst, dit toestel
+ * en alle lijsten staan op de Beheer-pagina (components/beheer-page.tsx).
  *
  * De staat van het menu (open of dicht) hoort in het scherm, niet in de kop.
  * Een `headerRight: () => <...>` is bij elke render van het scherm een nieuw
@@ -26,11 +26,9 @@ import { useCallback, useState } from 'react';
 import { Modal, Platform, Pressable, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBeheerGate } from '@/components/beheer-gate';
 import { Text } from '@/components/text';
 import { whenAlertClosed } from '@/components/modals';
-import { PinModal } from '@/components/pin-modal';
-import { correctionBlock, correctionsUnlocked, unlockCorrections } from '@/lib/pin';
-import { useCodeList, useStore } from '@/lib/store';
 import { useAnchor } from '@/lib/tour';
 import { radius, space, useTheme } from '@/theme';
 
@@ -138,46 +136,20 @@ export function DropdownMenu({
 }) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
-  const home = useCodeList();
-  const setCorrectionPin = useStore((state) => state.setCorrectionPin);
-  // Wat er na de code geopend moet worden, en of de code nog gekozen moet worden.
-  const [asking, setAsking] = useState<{ mode: 'verify' | 'set'; open: () => void } | null>(null);
-
   /**
-   * Het slot op het item Beheer.
-   *
-   * Het gebruikt de code die er al is: de correctiecode van de lijst waar de
-   * app mee opent (of, kwam die van een ander toestel, van de nieuwste rekening
-   * die dit toestel zelf beheert; zie `useCodeList`), zoals de weergave onder
-   * Dit toestel. Er komt geen tweede code bij. Na een goede code staat het twee minuten open (het
-   * venster van pin.ts): wie de Beheer-pagina verlaat en binnen twee minuten
-   * terugkomt, krijgt de code niet opnieuw te zien.
-   *
-   * Een telefoon die geen beheerder is van die lijst heeft geen code en komt
-   * er zonder doorheen: wat daar gevaarlijk is, weigert de database toch al.
-   * Zonder lijst valt er niets te beveiligen.
+   * Het slot op het item Beheer (zie beheer-gate.tsx). Een groepsbeheerder
+   * geeft de groepsbeheercode, een toestel zonder groep de correctiecode van
+   * zijn eigen lijst. Een gewoon groepslid komt zonder code binnen, maar de
+   * Beheer-pagina laat hem dan alleen het kleine deel zien. Na een goede code
+   * staat het twee minuten open (het venster van pin.ts).
    */
-  const gate = (open: () => void) => {
-    if (!home) return open();
-    const block = correctionBlock(home);
-    if (!block.allowed && block.reason === 'not-admin') return open();
-    if (correctionsUnlocked(home.id)) return open();
-    setAsking({ mode: !block.allowed && block.reason === 'no-pin' ? 'set' : 'verify', open });
-  };
+  const beheer = useBeheerGate('Beheer', 'open');
 
   const choose = (item: DropdownItem) => {
     onClose();
     // Pas als het menu echt weg is. Een scherm of een venster openen terwijl
     // een Modal nog wegglijdt faalt op iOS stilletjes; zie whenAlertClosed.
-    whenAlertClosed(() => (item.locked ? gate(item.onPress) : item.onPress()));
-  };
-
-  /** De code is goed: venster sluiten, en pas daarna het scherm openen. */
-  const unlocked = () => {
-    const open = asking?.open;
-    if (home) unlockCorrections(home.id);
-    setAsking(null);
-    if (open) whenAlertClosed(open);
+    whenAlertClosed(() => (item.locked ? beheer.gate(item.onPress) : item.onPress()));
   };
 
   return (
@@ -260,24 +232,7 @@ export function DropdownMenu({
       </Pressable>
     </Modal>
 
-    <PinModal
-      visible={asking !== null && home !== undefined}
-      mode={asking?.mode ?? 'verify'}
-      eventId={home?.id ?? ''}
-      record={home?.correctionPin}
-      title="Correctiecode"
-      explanation={
-        asking?.mode === 'set'
-          ? 'Dit deel van het menu is alleen voor de beheerder en vraagt een code. Er is nog geen code voor deze lijst: kies er een. Die is ook nodig om een streep weg te halen. Bewaar hem goed: hij staat alleen op deze telefoon en een vergeten code is niet te herstellen.'
-          : 'Voer de code in om verder te gaan. Dit deel van het menu is alleen voor de beheerder.'
-      }
-      onCancel={() => setAsking(null)}
-      onVerified={unlocked}
-      onSet={(record) => {
-        if (home) setCorrectionPin(home.id, record);
-        unlocked();
-      }}
-    />
+    {beheer.modal}
     </>
   );
 }
@@ -287,8 +242,8 @@ export function DropdownMenu({
  *
  * Met een lijst bouwt het lijstscherm zijn eigen Beheer-item (het hoort bij die
  * lijst, en kent de stand van het delen). Zonder lijst opent Beheer met alleen
- * wat voor het toestel geldt. Er is dan ook geen code om te vragen: `gate`
- * laat een telefoon zonder lijst zonder door.
+ * wat voor het toestel geldt. Het slot is hetzelfde: in een groep beslist
+ * groepsbeheer, zonder groep en zonder lijst is er niets te beveiligen.
  */
 export function useGlobalItems(): DropdownItem[] {
   const router = useRouter();

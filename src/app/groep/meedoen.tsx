@@ -23,7 +23,7 @@ import { ActivityIndicator, Alert, ScrollView, View } from 'react-native';
 import { PromptModal } from '@/components/modals';
 import { Text } from '@/components/text';
 import { Button, Card, Field, Screen, useBottomInset } from '@/components/ui';
-import { canStartLists, useBeheerAccess } from '@/lib/beheer-access';
+import { canStartLists, refreshGroupAdmin, useBeheerAccess } from '@/lib/beheer-access';
 import { describeError } from '@/lib/errors';
 import { groupCodeFrom, groupErrorText } from '@/lib/group-lists';
 import { useStore } from '@/lib/store';
@@ -72,6 +72,8 @@ export default function JoinGroupScreen() {
       const made = await joinGroup(code);
       setGroup(made);
       if (name) await setGroupMemberName(made.id, name).catch(() => {});
+      // Meteen nakijken of dit toestel groepsbeheerder is: dat bepaalt Beheer.
+      void refreshGroupAdmin();
       setJoined(made.name);
 
       // De open lijsten en de lopende rekening meteen ophalen, zodat je kunt
@@ -159,10 +161,11 @@ export default function JoinGroupScreen() {
             Dit toestel doet al mee met {group.name}
           </Text>
           <Text style={{ color: theme.textDim, fontSize: 14, lineHeight: 20 }}>
-            Een toestel zit in één groep. Wil je naar een andere groep, verlaat deze dan eerst bij
-            Beheer › Groep.
+            {mayStart
+              ? 'Een toestel zit in één groep. Wil je naar een andere groep, verlaat deze dan eerst bij Beheer › Groep.'
+              : 'Een toestel zit in één groep. Wil dit toestel naar een andere groep, vraag het dan aan een groepsbeheerder.'}
           </Text>
-          <Button title="Naar Groep" variant="secondary" onPress={() => router.replace('/groep')} />
+          <Button title="Naar de lijst" variant="secondary" onPress={() => router.dismissTo('/')} />
         </Card>
       );
     }

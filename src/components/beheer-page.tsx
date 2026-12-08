@@ -3,9 +3,14 @@
  * op één plek, achter de beheercode.
  *
  * Het ⋯-menu heeft voor de barploeg alleen wat zij nodig heeft, en daaronder één
- * item, Beheer, met het slot (zie `gate` in menu.tsx). De code wordt dus één
- * keer gevraagd, aan de deur, en niet bij elk scherm. Binnen blijf je zo lang
+ * item, Beheer, met het slot (zie components/beheer-gate.tsx). De code wordt dus
+ * één keer gevraagd, aan de deur, en niet bij elk scherm. Binnen blijf je zo lang
  * je wilt, tot de iPad vijf minuten met rust is gelaten (zie lib/beheer.ts).
+ *
+ * In een groep is Beheer voor groepsbeheerders (zie lib/beheer-access.ts). Een
+ * gewoon groepslid krijgt hier alleen het kleine deel voor het eigen toestel:
+ * naam en weergave, Alle lijsten, de rondleiding en updates. De pagina kijkt dat
+ * zelf na en vertrouwt niet alleen op het menu: hij is ook via een link te openen.
  *
  * De pagina is ingedeeld op taak, niet op schermnaam: afrekenen, iets
  * rechtzetten, de lijst instellen, dit toestel. De bestaande schermen blijven
@@ -24,22 +29,36 @@
  */
 
 import { Stack, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
 
+import { useBeheerGate, useHoldBeheerOpen } from '@/components/beheer-gate';
 import { PeriodModal } from '@/components/modals';
 import { Text } from '@/components/text';
-import { Card, EmptyState, Screen, SectionTitle, useBottomInset } from '@/components/ui';
+import { Button, Card, EmptyState, Screen, SectionTitle, useBottomInset } from '@/components/ui';
 import { useBackupActions } from '@/components/use-backup';
 import { useListActions } from '@/components/use-list-actions';
 import { useBeheerIdle } from '@/lib/beheer';
+import {
+  beheerEntered,
+  refreshGroupAdmin,
+  useBeheerAccess,
+  type BeheerAccess,
+} from '@/lib/beheer-access';
 import { describeError } from '@/lib/errors';
 import { exportChoices, exportLogXlsx, exportTreasurerCsv } from '@/lib/export';
-import { listPlace, placeLabel } from '@/lib/group-lists';
+import {
+  listPlace,
+  notMemberText,
+  notMemberTitle,
+  placeLabel,
+  rejoinErrorText,
+} from '@/lib/group-lists';
 import { isAdminDevice, unlockSecondsLeft } from '@/lib/pin';
 import { shareLine, timeAgo } from '@/lib/share-status';
 import { useCodeList, useEvent, useHomeList, useStore } from '@/lib/store';
 import { isSyncConfigured } from '@/lib/supabase';
+import { joinGroup, setGroupMemberName } from '@/lib/sync';
 import { useStartTour } from '@/lib/tour';
 import { updateLines, useAppUpdate } from '@/lib/updates';
 import { radius, space, useTheme } from '@/theme';
@@ -128,6 +147,11 @@ export function BeheerPage({ id }: { id?: string }) {
   const home = useHomeList();
   // Wiens code Beheer bewaakt; meestal dezelfde lijst (zie `useCodeList`).
   const codeList = useCodeList();
+  // Wat dit toestel mag, en of het door de deur kwam (bij het openen bekeken).
+  const access = useBeheerAccess();
+  const [entered, setEntered] = useState(beheerEntered);
+  useHoldBeheerOpen();
+  const full = entered && (access === 'group-admin' || access === 'own');
   const eventCount = useStore((state) => state.events.filter((candidate) => !candidate.demo).length);
   const group = useStore((state) => state.group);
   const groupListCount = useStore(
@@ -161,6 +185,8 @@ export function BeheerPage({ id }: { id?: string }) {
     const timer = setInterval(tick, 5000);
     return () => clearInterval(timer);
   }, [codeList]);
+
+  if (!full) return <SmallBeheer access={access} onEntered={() => setEntered(true)} />;
 
   // Een lijst die er niet meer is, bijvoorbeeld na het verwijderen vanuit Deze lijst.
   if (id && !event) {
@@ -448,6 +474,7 @@ export function BeheerPage({ id }: { id?: string }) {
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
               <Pill label={event.closed ? 'Afgesloten' : 'Open'} tone={event.closed ? 'plain' : 'good'} />
+              {access === 'group-admin' ? <Pill label="Groepsbeheerder" tone="plain" /> : null}
               {isAdminDevice(event) ? (
                 <Pill
                   label={event.correctionPin ? 'Beveiligd met code' : 'Geen code ingesteld'}
@@ -534,6 +561,201 @@ export function BeheerPage({ id }: { id?: string }) {
         }}
       />
       {actions.modals}
+    </Screen>
+  );
+}
+
+/**
+ * Het kleine deel van Beheer: wat een gewoon groepslid voor zijn eigen toestel
+ * nodig heeft, zonder code.
+ *
+ * Bewust niet erbij: totalen, export, logboek, het bewaarbestand (alle lijsten
+ * van iedereen), de groep (groepscode, lijsten ophalen en weghalen, en de groep
+ * verlaten: daarna zijn de kopieën van de groepslijsten van dit toestel zelf, en
+ * staat het slot weer open), de ledenlijst, nieuwe lijsten en ideeën.
+ *
+ * Ook voor een groepsbeheerder die hier zonder de code kwam, bijvoorbeeld via
+ * een link: die krijgt de knop om de code alsnog in te voeren.
+ */
+function SmallBeheer({ access, onEntered }: { access: BeheerAccess; onEntered: () => void }) {
+  const theme = useTheme();
+  const router = useRouter();
+  const group = useStore((state) => state.group);
+  const checkedAt = useStore((state) => state.groupAdmin?.checkedAt ?? null);
+  // De server kent dit toestel niet meer als lid, meestal na een nieuwe aanmelding.
+  const notMember = useStore(
+    (state) => Boolean(state.group) && state.groupAdmin?.groupId === state.group?.id && state.groupAdmin?.member === false
+  );
+  const deviceName = useStore((state) => state.deviceName);
+  const eventCount = useStore((state) => state.events.filter((candidate) => !candidate.demo).length);
+  const startTour = useStartTour();
+  const update = useAppUpdate();
+  const bottomInset = useBottomInset();
+  const door = useBeheerGate('Beheer', 'open');
+  const [checking, setChecking] = useState(false);
+  const [tried, setTried] = useState(false);
+
+  const recheck = async () => {
+    if (checking) return;
+    setChecking(true);
+    await refreshGroupAdmin(8000);
+    setChecking(false);
+    setTried(true);
+  };
+
+  /**
+   * Opnieuw meedoen met de groepscode die dit toestel al heeft, zoals op het
+   * Groep-scherm. Dat scherm is voor groepsbeheerders, en zo'n toestel is dat nu
+   * niet; zonder dit kaartje kwam het er niet meer in. Groepsbeheer komt hiermee
+   * niet terug: dat doet een andere groepsbeheerder.
+   */
+  const rejoin = async () => {
+    if (!group || checking) return;
+    setChecking(true);
+    try {
+      await joinGroup(group.joinCode);
+      if (deviceName) await setGroupMemberName(group.id, deviceName).catch(() => {});
+      await refreshGroupAdmin(8000);
+    } catch (error) {
+      const message = describeError(error);
+      Alert.alert('Opnieuw meedoen mislukt', rejoinErrorText(message) ?? message);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const rows: Row[] = [
+    {
+      key: 'settings',
+      label: 'Naam en weergave',
+      hint: 'Naam van dit toestel, bedragen of streepjes',
+      onPress: () => router.push('/settings'),
+    },
+  ];
+  if (eventCount > 0) {
+    rows.push({
+      key: 'lists',
+      label: 'Alle lijsten',
+      hint: 'Naar een andere lijst, zoals een evenement',
+      onPress: () => router.push('/lists'),
+    });
+  }
+  rows.push(
+    {
+      key: 'tour',
+      label: 'Rondleiding',
+      hint: 'Een korte wandeling door de app, start meteen',
+      onPress: startTour,
+    },
+    {
+      key: 'update',
+      label: 'Zoeken naar updates',
+      hint: updateLines(update.status, update.checked),
+      onPress: () => {
+        if (update.status === 'ready') void update.apply();
+        else if (update.status === 'idle' || update.status === 'error') void update.check();
+      },
+    }
+  );
+
+  const dim = { color: theme.textDim, fontSize: 13, lineHeight: 19 } as const;
+
+  let head: ReactNode;
+  if (access === 'member' && group && notMember) {
+    head = (
+      <Card style={{ gap: space.md }}>
+        <Text style={{ color: theme.text, fontSize: 16, fontWeight: '700' }}>
+          {notMemberTitle(group.name)}
+        </Text>
+        <Text style={dim}>{notMemberText}</Text>
+        <Button title={checking ? 'Bezig…' : 'Opnieuw meedoen'} disabled={checking} onPress={rejoin} />
+      </Card>
+    );
+  } else if (access === 'unknown') {
+    head = (
+      <View
+        style={{
+          backgroundColor: theme.highlight,
+          borderRadius: radius.lg,
+          padding: space.lg,
+          gap: space.sm,
+        }}>
+        <Text style={{ color: theme.onHighlight, fontSize: 17, fontWeight: '700' }}>
+          Nog niet nagekeken
+        </Text>
+        <Text style={{ color: theme.onHighlight, fontSize: 13, lineHeight: 19 }}>
+          Dit toestel weet nog niet of het groepsbeheerder is van {group?.name ?? 'de groep'}. Dat
+          kan alleen met verbinding; zodra er wifi is, kijkt het vanzelf.
+          {tried ? ' Net lukte het niet: er is geen verbinding met de server.' : ''}
+        </Text>
+        <Button title={checking ? 'Nakijken…' : 'Opnieuw nakijken'} disabled={checking} onPress={recheck} />
+      </View>
+    );
+  } else if (access === 'member') {
+    head = (
+      <Card style={{ gap: space.sm }}>
+        <Text style={{ color: theme.text, fontSize: 17, fontWeight: '700' }}>
+          {group ? group.name : 'Dit toestel'}
+        </Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+          <Pill label={group ? 'Gewoon toestel' : 'Geen beheertelefoon'} tone="plain" />
+        </View>
+        <Text style={dim}>
+          {group
+            ? 'Totalen, export, het logboek en de groep zijn voor groepsbeheerders, zoals de bar-iPad. Een groepsbeheerder kan dit toestel er een maken, bij Beheer › Groep.'
+            : 'Dit toestel is geen beheerder van de lopende rekening. Totalen, export en het logboek zijn voor de beheertelefoon van die lijst.'}
+        </Text>
+        {group ? (
+          <Pressable onPress={recheck} hitSlop={8} disabled={checking}>
+            <Text style={{ color: theme.link, fontSize: 13, fontWeight: '600' }}>
+              {checking
+                ? 'Nakijken…'
+                : `Opnieuw nakijken${checkedAt ? ` · laatst ${timeAgo(checkedAt, Date.now())}` : ''}`}
+            </Text>
+          </Pressable>
+        ) : null}
+      </Card>
+    );
+  } else {
+    // Wel beheerder, maar niet door de deur gekomen.
+    head = (
+      <Card style={{ gap: space.sm }}>
+        <Text style={{ color: theme.text, fontSize: 17, fontWeight: '700' }}>
+          {access === 'group-admin' ? 'Dit toestel is groepsbeheerder' : 'Beheer'}
+        </Text>
+        <Text style={dim}>
+          {access === 'group-admin'
+            ? 'Voer de groepsbeheercode in om de rest van Beheer te zien.'
+            : 'Voer de correctiecode in om de rest van Beheer te zien.'}
+        </Text>
+        <Button title="Code invoeren" onPress={() => door.gate(onEntered)} />
+      </Card>
+    );
+  }
+
+  return (
+    <Screen>
+      <Stack.Screen options={{ title: 'Beheer' }} />
+      <ScrollView
+        contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 48 + bottomInset }}>
+        {head}
+        <View style={{ gap: space.xs }}>
+          <SectionTitle>Dit toestel</SectionTitle>
+          <View
+            style={{
+              backgroundColor: theme.card,
+              borderRadius: radius.lg,
+              borderWidth: 1,
+              borderColor: theme.border,
+              overflow: 'hidden',
+            }}>
+            {rows.map((row, index) => (
+              <RowView key={row.key} row={row} last={index === rows.length - 1} />
+            ))}
+          </View>
+        </View>
+      </ScrollView>
+      {door.modal}
     </Screen>
   );
 }

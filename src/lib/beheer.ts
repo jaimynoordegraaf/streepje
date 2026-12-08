@@ -19,8 +19,9 @@ import { useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
+import { groupPinKey, leaveBeheer } from './beheer-access';
 import { lockCorrections } from './pin';
-import { useCodeList } from './store';
+import { useCodeList, useStore } from './store';
 
 export const IDLE_SECONDS = 300;
 
@@ -44,6 +45,9 @@ export function useBeheerIdle(): void {
     const check = () => {
       if (Date.now() - lastTouch < IDLE_SECONDS * 1000) return;
       if (homeId.current) lockCorrections(homeId.current);
+      // Ook de groepsbeheercode, en de deur van Beheer: daarna is de code weer nodig.
+      lockCorrections(groupPinKey(useStore.getState().group?.id));
+      leaveBeheer();
       router.dismissTo('/');
     };
 
