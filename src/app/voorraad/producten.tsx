@@ -46,7 +46,6 @@ function ProductsScreen() {
       unit: draft.unit,
       pack_name: draft.packName,
       pack_size: draft.packSize,
-      halves: draft.halves,
     };
     // Bij aanpassen alleen wat echt anders is: zo schrijft dit toestel geen
     // wijziging van het web terug die het zelf niet zag (031, per veld).
@@ -57,7 +56,6 @@ function ProductsScreen() {
         unit: current.unit,
         pack_name: current.packName,
         pack_size: current.packSize,
-        halves: current.halves,
       };
       for (const key of Object.keys(patch)) if (patch[key] === before[key]) delete patch[key];
       if (Object.keys(patch).length === 0) {
@@ -121,7 +119,7 @@ function ProductsScreen() {
         </Text>
         <Text style={{ color: theme.textDim, fontSize: 13 }}>
           {product.packName && product.packSize
-            ? `${product.unit} · ${product.packName} = ${formatQuantity(product.packSize)}${product.halves ? ', in halven' : ''}`
+            ? `${product.unit} · ${product.packName} = ${formatQuantity(product.packSize)}`
             : product.unit}
         </Text>
       </View>

@@ -12,6 +12,7 @@ import {
   computePeriod,
   describeQuantity,
   formatQuantity,
+  isPackCount,
   joinQuantity,
   overviewBounds,
   overviewFor,
@@ -300,13 +301,13 @@ function QuantityCells({
   );
 }
 
-/** Het totaal in de eenheid, of null als het geen geldig getal is (een halve alleen waar dat mag). */
+/** Het totaal in de eenheid, of null als het geen geldig getal is (verpakkingen hel of half). */
 function totalOf(product: StockProduct | undefined, packs: string, loose: string): number | null {
   if (!product) return null;
   const p = product.packSize ? parseQuantity(packs) : 0;
   const l = parseQuantity(loose);
   if (p === null || l === null) return null;
-  if (product.packSize && (product.halves ? (p * 2) % 1 !== 0 : p % 1 !== 0)) return null;
+  if (product.packSize && !isPackCount(p)) return null;
   return joinQuantity(product, p, l);
 }
 
@@ -561,7 +562,6 @@ function Products({
   const [unit, setUnit] = useState('');
   const [packName, setPackName] = useState('');
   const [packSize, setPackSize] = useState('');
-  const [halves, setHalves] = useState(false);
 
   useEffect(() => {
     setName(current?.name ?? '');
@@ -569,7 +569,6 @@ function Products({
     setUnit(current?.unit ?? '');
     setPackName(current?.packName ?? '');
     setPackSize(current?.packSize ? formatQuantity(current.packSize) : '');
-    setHalves(current?.halves ?? false);
   }, [current]);
 
   const size = packSize.trim() === '' ? null : parseQuantity(packSize);
@@ -586,7 +585,6 @@ function Products({
       unit: unit.trim(),
       pack_name: packName.trim() || null,
       pack_size: packName.trim() ? size : null,
-      halves: Boolean(packName.trim()) && halves,
     };
     // Bij aanpassen alleen wat anders is: per veld, zoals de server samenvoegt (031).
     if (current) {
@@ -596,7 +594,6 @@ function Products({
         unit: current.unit,
         pack_name: current.packName,
         pack_size: current.packSize,
-        halves: current.halves,
       };
       for (const key of Object.keys(next)) if (next[key] === before[key]) delete next[key];
     } else {
@@ -632,7 +629,7 @@ function Products({
                 <td>{product.unit}</td>
                 <td>
                   {product.packName && product.packSize
-                    ? `${product.packName} = ${formatQuantity(product.packSize)}${product.halves ? ', in halven' : ''}`
+                    ? `${product.packName} = ${formatQuantity(product.packSize)}`
                     : '–'}
                 </td>
                 <td className="actions">
@@ -700,11 +697,6 @@ function Products({
           <div className="narrow">
             <label className="small dim">Aantal erin</label>
             <input className="cell price" inputMode="decimal" value={packSize} onChange={(event) => setPackSize(event.target.value)} />
-          </div>
-          <div className="shrink">
-            <label className="small dim">
-              <input type="checkbox" checked={halves} onChange={(event) => setHalves(event.target.checked)} /> in halven
-            </label>
           </div>
           <div className="shrink">
             <button className="btn primary" disabled={!valid || busy} onClick={save}>

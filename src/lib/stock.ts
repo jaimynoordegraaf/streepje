@@ -39,8 +39,6 @@ export type StockProduct = {
   packName: string | null;
   /** Hoeveel eenheden erin gaan. Bij een fust of een fles fris een schatting. */
   packSize: number | null;
-  /** De verpakking in halven tellen: een half fust. */
-  halves: boolean;
   sort: number;
   removedAt: number | null;
   createdAt: number;
@@ -316,9 +314,16 @@ export function formatQuantity(value: number): string {
 /** Een aantal in verpakkingen en losse: 59 flesjes = 2 kratten + 11. */
 export function splitQuantity(product: StockProduct, quantity: number): { packs: number; loose: number } {
   if (!product.packSize) return { packs: 0, loose: round2(quantity) };
-  const step = product.halves ? 0.5 : 1;
-  const packs = Math.floor(quantity / product.packSize / step + 1e-9) * step;
-  return { packs, loose: round2(quantity - packs * product.packSize) };
+  // Hele verpakkingen en losse; precies een halve erbij (een half fust) blijft een halve.
+  const whole = Math.floor(quantity / product.packSize + 1e-9);
+  const rest = round2(quantity - whole * product.packSize);
+  if (rest > 0 && Math.abs(rest * 2 - product.packSize) < 1e-6) return { packs: whole + 0.5, loose: 0 };
+  return { packs: whole, loose: rest };
+}
+
+/** Verpakkingen tel je hel of half: 2 kratten, 1,5 fust. */
+export function isPackCount(packs: number): boolean {
+  return Math.abs(packs * 2 - Math.round(packs * 2)) < 1e-9;
 }
 
 export function joinQuantity(product: StockProduct, packs: number, loose: number): number {
@@ -469,7 +474,6 @@ export function productFromRow(row: Record<string, unknown>): StockProduct {
     unit: String(row.unit ?? 'stuk'),
     packName: (row.pack_name as string | null) ?? null,
     packSize: row.pack_size === null || row.pack_size === undefined ? null : Number(row.pack_size),
-    halves: Boolean(row.halves),
     sort: Number(row.sort ?? 0),
     removedAt: row.removed_at ? Date.parse(String(row.removed_at)) : null,
     createdAt: row.created_at ? Date.parse(String(row.created_at)) : 0,

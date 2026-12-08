@@ -135,8 +135,8 @@ select 'bonte' || n, 'bonte', 'p', 'b-bier', 1, 'dev', 150, timestamptz '2026-10
 await db.exec(`alter table public.order_entries enable trigger user;`);
 
 console.log('producten en regels');
-const tap = await saveProduct(ipad, 'g', 'product-tap-01', { name: 'Tapbier', ledger: 'bier', unit: 'glazen', pack_name: 'fust', pack_size: 75, halves: true });
-check('de app maakt een product', tap.packSize === 75 && tap.halves);
+const tap = await saveProduct(ipad, 'g', 'product-tap-01', { name: 'Tapbier', ledger: 'bier', unit: 'glazen', pack_name: 'fust', pack_size: 75 });
+check('de app maakt een product', tap.packSize === 75);
 const fris = await saveProduct(dennis, 'g', 'product-fris-1', { name: 'Cola', ledger: 'fris', unit: 'glazen', pack_name: 'fles', pack_size: 6 });
 check('Dennis (recht 3) maakt een product op het web', fris.ledger === 'fris');
 let refused = '';

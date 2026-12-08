@@ -9,7 +9,8 @@
  */
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/text';
 import { Button, Card, Field, LinkButton } from '@/components/ui';
@@ -18,6 +19,7 @@ import { formatCents, parsePrice } from '@/lib/money';
 import { timeAgo } from '@/lib/share-status';
 import {
   formatQuantity,
+  isPackCount,
   joinQuantity,
   parseQuantity,
   splitQuantity,
@@ -42,13 +44,23 @@ export function FormModal({
   footer: ReactNode;
 }) {
   const theme = useTheme();
+  // Een lang venster raakt anders de statusbalk en, op Android (edge-to-edge), de navigatiebalk.
+  const insets = useSafeAreaInsets();
+  const keyboard = useAndroidKeyboardHeight();
   if (!visible) return null;
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onCancel}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <Pressable
           onPress={onCancel}
-          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: space.lg }}>
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.45)',
+            justifyContent: 'center',
+            padding: space.lg,
+            paddingTop: insets.top + space.md,
+            paddingBottom: Math.max(insets.bottom, keyboard) + space.md,
+          }}>
           <Pressable
             onPress={(event) => event.stopPropagation()}
             style={{
@@ -74,6 +86,25 @@ export function FormModal({
       </KeyboardAvoidingView>
     </Modal>
   );
+}
+
+/**
+ * De hoogte van het toetsenbord op Android, 0 op iOS. Met edge-to-edge maakt Android
+ * het scherm niet meer kleiner voor het toetsenbord, dus het venster houdt zelf
+ * ruimte vrij. iOS doet dat met de KeyboardAvoidingView.
+ */
+function useAndroidKeyboardHeight(): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const shown = Keyboard.addListener('keyboardDidShow', (event) => setHeight(event.endCoordinates.height));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setHeight(0));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  return height;
 }
 
 /** Een kleine kop boven een veld. */
@@ -120,8 +151,7 @@ function useQuantityFields(product: StockProduct | null, initial: number | null,
 
   const packsValue = parseQuantity(packs);
   const looseValue = parseQuantity(loose);
-  const halvesOk =
-    packsValue === null || !product?.packSize || (product.halves ? (packsValue * 2) % 1 === 0 : packsValue % 1 === 0);
+  const halvesOk = packsValue === null || !product?.packSize || isPackCount(packsValue);
   const quantity =
     product && packsValue !== null && looseValue !== null && halvesOk
       ? joinQuantity(product, product.packSize ? packsValue : 0, looseValue)
@@ -143,12 +173,12 @@ function QuantityInputs({
       {product.packSize && product.packName ? (
         <>
           <FieldLabel>
-            {`${product.packName.toUpperCase()} (${formatQuantity(product.packSize)} ${product.unit}${product.halves ? ', halve mag' : ''})`}
+            {`${product.packName.toUpperCase()} (${formatQuantity(product.packSize)} ${product.unit}, halve mag)`}
           </FieldLabel>
           <Field
             value={fields.packs}
             onChangeText={fields.setPacks}
-            placeholder={product.halves ? 'bijv. 1,5' : 'bijv. 2'}
+            placeholder="bijv. 1,5"
             keyboardType="decimal-pad"
             autoFocus
           />
@@ -163,7 +193,7 @@ function QuantityInputs({
       )}
       {!fields.halvesOk ? (
         <Text style={{ color: theme.danger, fontSize: 13 }}>
-          {product.halves ? 'Hele of halve, zoals 1 of 1,5.' : 'Alleen hele, zoals 2.'}
+          Hele of halve, zoals 1 of 1,5. De rest bij de losse.
         </Text>
       ) : fields.quantity === null ? (
         <Text style={{ color: theme.danger, fontSize: 13 }}>Dat is geen getal.</Text>
@@ -314,8 +344,8 @@ export function MoveModal({
       </View>
       {kind === 'in' ? (
         <>
-          <FieldLabel>WAT HET KOSTTE (MAG LEEG)</FieldLabel>
-          <Field value={cost} onChangeText={setCost} placeholder="Het bedrag voor deze regel, bijv. 18,50" keyboardType="decimal-pad" />
+          <FieldLabel>WAT DEZE REGEL KOSTTE (MAG LEEG)</FieldLabel>
+          <Field value={cost} onChangeText={setCost} placeholder="Bijv. 18,50" keyboardType="decimal-pad" />
           {!costOk ? (
             <Text style={{ color: theme.danger, fontSize: 13 }}>Dat is geen bedrag. Probeer bijvoorbeeld 18,50.</Text>
           ) : (
@@ -344,7 +374,6 @@ export type ProductDraft = {
   unit: string;
   packName: string | null;
   packSize: number | null;
-  halves: boolean;
 };
 
 /** Een product maken of aanpassen. */
@@ -370,7 +399,6 @@ export function ProductModal({
   const [unit, setUnit] = useState('');
   const [packName, setPackName] = useState('');
   const [packSize, setPackSize] = useState('');
-  const [halves, setHalves] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -379,7 +407,6 @@ export function ProductModal({
     setUnit(product?.unit ?? '');
     setPackName(product?.packName ?? '');
     setPackSize(product?.packSize ? formatQuantity(product.packSize) : '');
-    setHalves(product?.halves ?? false);
   }, [visible, product]);
 
   const size = packSize.trim() === '' ? null : parseQuantity(packSize);
@@ -405,7 +432,6 @@ export function ProductModal({
                 unit: unit.trim(),
                 packName: packName.trim() === '' ? null : packName.trim(),
                 packSize: packName.trim() === '' ? null : size,
-                halves: packName.trim() !== '' && halves,
               })
             }
             style={{ flex: 1 }}
@@ -427,10 +453,11 @@ export function ProductModal({
       <Field value={unit} onChangeText={setUnit} placeholder="Bijv. glazen, flesjes, blikjes" />
       <FieldLabel>VERPAKKING (MAG LEEG)</FieldLabel>
       <Field value={packName} onChangeText={setPackName} placeholder="Bijv. fust, fles, krat, tray" />
+      <FieldLabel>{`AANTAL ${(unit.trim() || 'eenheden').toUpperCase()} PER VERPAKKING`}</FieldLabel>
       <Field
         value={packSize}
         onChangeText={setPackSize}
-        placeholder={`Hoeveel ${unit.trim() || 'eenheden'} erin gaan, bijv. 75`}
+        placeholder="Bijv. 75"
         keyboardType="decimal-pad"
       />
       {!sizeOk ? (
@@ -443,12 +470,6 @@ export function ProductModal({
           gaat: anders telt het schuim mee als niet gestreept.
         </Text>
       )}
-      {packName.trim() !== '' ? (
-        <View style={{ flexDirection: 'row', gap: space.sm }}>
-          <Chip label="Hele tellen" selected={!halves} onPress={() => setHalves(false)} />
-          <Chip label="In halven (half fust)" selected={halves} onPress={() => setHalves(true)} />
-        </View>
-      ) : null}
       {onRemove ? <LinkButton title="Product weghalen" onPress={onRemove} /> : null}
     </FormModal>
   );
