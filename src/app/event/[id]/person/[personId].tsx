@@ -2,7 +2,7 @@ import { Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-rout
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Easing, SectionList, View } from 'react-native';
 
-import { CheckIcon, CrossIcon } from '@/components/icons';
+import { MinusIcon, PlusIcon } from '@/components/icons';
 import { PinModal } from '@/components/pin-modal';
 import { TourTarget } from '@/components/tour';
 import { Text } from '@/components/text';
@@ -279,7 +279,7 @@ export default function PersonScreen() {
           </View>
 
           <StepButton
-            icon={(color, size) => <CrossIcon size={size} color={color} />}
+            icon={(color, size) => <MinusIcon size={size} color={color} />}
             onPress={() => minus(item)}
             disabled={event.closed || (fixed === 0 && now === 0)}
           />
@@ -294,7 +294,7 @@ export default function PersonScreen() {
             {quantity}
           </Text>
           <StepButton
-            icon={(color, size) => <CheckIcon size={size} color={color} />}
+            icon={(color, size) => <PlusIcon size={size} color={color} />}
             tone="accent"
             // A closed event is only looked at: what someone had, not adding to it.
             disabled={event.closed}
@@ -328,7 +328,7 @@ export default function PersonScreen() {
           <Text style={{ color: theme.textDim, fontSize: 12, lineHeight: 17 }}>
             {visitCount > 0
               ? `${visitCount} ${visitCount === 1 ? 'streepje gaat' : 'streepjes gaan'} naar het totaal als je klaar bent.`
-              : 'Tik op het vinkje om te turven.'}
+              : 'Tik op de plus om te turven.'}
           </Text>
         </View>
         <Button title="Klaar" onPress={leave} style={{ minWidth: 110 }} />

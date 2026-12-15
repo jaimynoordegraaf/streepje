@@ -3,7 +3,8 @@
  * consistent and the screens themselves stay readable.
  */
 
-import { ReactNode } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { ReactNode, useCallback, useState } from 'react';
 import {
   Pressable,
   StyleProp,
@@ -16,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from './text';
 
+import { useFooterHeight } from '@/lib/footer-height';
 import { useAnchor } from '@/lib/tour';
 import { font, radius, space, useTheme } from '@/theme';
 
@@ -360,8 +362,20 @@ export function useBottomInset(): number {
 export function BottomBar({ children }: { children: ReactNode }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  // De strook "Ongedaan maken" ligt hier boven, niet eroverheen. Alleen het
+  // scherm dat voor staat telt: een scherm eronder in de stapel houdt zijn
+  // balk, maar is niet te zien.
+  const [height, setHeight] = useState(0);
+  const setFooterHeight = useFooterHeight((state) => state.setHeight);
+  useFocusEffect(
+    useCallback(() => {
+      setFooterHeight(height);
+      return () => setFooterHeight(0);
+    }, [height, setFooterHeight])
+  );
   return (
     <View
+      onLayout={(event) => setHeight(Math.round(event.nativeEvent.layout.height))}
       style={{
         borderTopWidth: 1,
         borderTopColor: theme.border,

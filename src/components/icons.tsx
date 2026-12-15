@@ -9,7 +9,7 @@
  * file; do not hand-edit the path data.
  */
 
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 
 type IconProps = {
   size?: number;
@@ -39,6 +39,31 @@ export function CrossIcon({ size = 24, color }: IconProps) {
     <Svg width={size} height={size} viewBox="0 0 120 120">
       <Path d="M74.34,20.29c-21.89-7.91-46.14,3.47-54.05,25.37-7.91,21.9,3.47,46.14,25.37,54.05,4.72,1.7,9.55,2.51,14.3,2.51,17.29,0,33.54-10.71,39.75-27.88,7.91-21.89-3.47-46.14-25.37-54.05ZM93.33,72.04c-6.64,18.38-26.99,27.93-45.37,21.29-18.38-6.64-27.93-26.99-21.29-45.37,5.21-14.42,18.85-23.4,33.37-23.4,3.99,0,8.04.68,12,2.11,18.38,6.64,27.93,26.99,21.29,45.37Z" fill={color} />
       <Path d="M78.51,41.61c-1.32-1.33-3.47-1.33-4.79-.01l-13.66,13.58-13.38-13.86c-1.3-1.35-3.45-1.38-4.79-.08-1.35,1.3-1.38,3.45-.08,4.79l13.45,13.93-13.73,13.65c-1.33,1.32-1.33,3.47-.01,4.79.66.67,1.53,1,2.4,1s1.73-.33,2.39-.99l13.66-13.58,13.38,13.86c.67.69,1.55,1.03,2.44,1.03s1.7-.32,2.35-.95c1.35-1.3,1.38-3.45.08-4.79l-13.45-13.93,13.73-13.65c1.33-1.32,1.33-3.47.01-4.79Z" fill={color} />
+    </Svg>
+  );
+}
+
+/**
+ * Plus en min in de ring van Check- en CrossIcon, voor turven.
+ *
+ * Voorlopig met de hand getekend in dezelfde maat (ring van 42 op 120, lijn
+ * van bijna 7), om te zien of plus en min beter lezen dan vinkje en kruisje.
+ * Valt de keuze erop, dan horen ze als SVG in de huisstijl te komen.
+ */
+export function PlusIcon({ size = 24, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 120 120">
+      <Circle cx={60} cy={60} r={38.8} stroke={color} strokeWidth={6.8} fill="none" />
+      <Path d="M60,40V80M40,60H80" stroke={color} strokeWidth={6.8} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+export function MinusIcon({ size = 24, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 120 120">
+      <Circle cx={60} cy={60} r={38.8} stroke={color} strokeWidth={6.8} fill="none" />
+      <Path d="M40,60H80" stroke={color} strokeWidth={6.8} strokeLinecap="round" />
     </Svg>
   );
 }
