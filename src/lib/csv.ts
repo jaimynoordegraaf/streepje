@@ -13,7 +13,13 @@ export const DELIMITER = ',';
 
 /** Wrap a value in quotes when it contains something that would break the CSV. */
 export function csvCell(value: string | number): string {
-  const text = String(value);
+  let text = String(value);
+  // Een naam als "=HYPERLINK(...)" zou Excel als formule uitvoeren. Met een
+  // apostrof ervoor blijft het tekst. Gewone getallen, ook negatieve bedragen
+  // zoals "-2.50", blijven getallen.
+  if (/^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) {
+    text = `'${text}`;
+  }
   if (text.includes(DELIMITER) || text.includes('"') || text.includes('\n')) {
     return `"${text.replace(/"/g, '""')}"`;
   }

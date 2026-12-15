@@ -1,0 +1,33 @@
+# streepje beheer: beveiligingsheaders (audit 8-12-2026, punt 4).
+#
+# De WordPress-plugin JWF Security Headers zet die alleen op WordPress-pagina's.
+# Deze map is een losse site, dus Apache moet ze hier zelf meesturen. Vite zet dit
+# bestand bij `npm run build` vanzelf in dist/; upload het mee met de rest.
+#
+# Verandert het Supabase-project, pas dan connect-src aan: anders kan de pagina
+# niet meer inloggen of lezen.
+
+Options -Indexes
+
+<IfModule mod_headers.c>
+  # Alleen eigen scripts. De stijl van React staat soms inline, de lettertypes zijn
+  # meegebundeld, en praten doet de pagina alleen met Supabase.
+  Header always set Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://dazxcqnrklvobabdhgaq.supabase.co wss://dazxcqnrklvobabdhgaq.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+
+  # Niet in een frame van een andere site (oudere browsers kennen frame-ancestors niet).
+  Header always set X-Frame-Options "DENY"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "no-referrer"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+
+  # Twee jaar alleen https, zoals de rest van scoutingjwf.nl. Bewust zonder
+  # includeSubDomains: mail.scoutingjwf.nl werkt alleen over http.
+  Header always set Strict-Transport-Security "max-age=63072000" "expr=%{HTTPS} == 'on'"
+
+  # De pagina zelf altijd vers ophalen, zodat een nieuwe upload meteen geldt. De
+  # scripts en stijlen hebben een kenmerk in hun naam en mogen lang bewaard worden.
+  <Files "index.html">
+    Header set Cache-Control "no-cache"
+  </Files>
+</IfModule>

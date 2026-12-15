@@ -129,6 +129,14 @@ const asBase = (row) => {
 
 async function newList(id, code) {
   await as(IPAD, `select public.create_session('${id}', '${code}', 'Lijst ${id}', 'event')`);
+  // In een groep, zoals de app het doet: sinds 033 geeft de code van een lijst zelf
+  // geen toegang meer. Rechtstreeks gezet, want om de groep gaat het hier niet.
+  await db.exec(`
+    insert into public.groups (id, name, join_code) values ('ploeg', 'Ploeg', 'PLOEGX') on conflict do nothing;
+    insert into public.group_members (group_id, user_id)
+      select 'ploeg', u::uuid from unnest(array['${IPAD}', '${ANDROID}', '${IPHONE}', '${LID}']) u on conflict do nothing;
+    update public.sessions set group_id = 'ploeg' where id = '${id}';
+  `);
   for (const phone of [ANDROID, IPHONE, LID]) await as(phone, `select public.join_session('${code}')`);
   await as(IPAD, `select public.add_admin('${id}', '${ANDROID}')`);
   await as(IPAD, `select public.add_admin('${id}', '${IPHONE}')`);
