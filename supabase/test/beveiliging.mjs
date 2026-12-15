@@ -103,6 +103,10 @@ async function setup(met033) {
   if (met033) {
     await run('033-beveiliging.sql');
     await run('033-beveiliging.sql');
+    // 034 (onderhoud) mag niets van 033 breken: alle proeven hieronder draaien
+    // er dus ook mee. Twee keer, want het moet veilig opnieuw kunnen.
+    await run('034-onderhoud.sql');
+    await run('034-onderhoud.sql');
   }
   return { db, run, as, rows, must };
 }
@@ -317,6 +321,35 @@ console.log('\nmet 033: gewoon gebruik werkt nog');
   check('en de triggers gaan nog af bij een turf', prijs === 250, String(prijs));
   const pad = await s.rows(`select proname from pg_proc where proname in ('base_has', 'remember_op', 'web_edit_level') and proconfig is null`);
   check('base_has, remember_op en web_edit_level hebben een vaste search_path', pad.length === 0, pad.map((r) => r.proname).join());
+}
+
+{
+  // -- 034: anon schrijft niets meer, en wat aangemeld kan blijft kunnen
+  console.log('\nmet 034: onderhoud');
+  const s = await setup(true);
+  const anonTurf = await s.as(null, entry('anon1', 'zomer', 'bier', 1));
+  check('zonder aanmelding geen turf, ook niet langs de leesregel', /permission denied/.test(anonTurf.error?.message ?? ''), anonTurf.error?.message);
+  const anonNaam = await s.as(null, `update public.group_members set name = 'x'`);
+  check('zonder aanmelding geen naam wijzigen', /permission denied/.test(anonNaam.error?.message ?? ''), anonNaam.error?.message);
+  const wekker = await s.as(null, `select id from public.sessions limit 1`);
+  check('de wekker leest nog', !wekker.error, wekker.error?.message);
+  await s.must(ANDROID, `update public.group_members set name = 'Android' where user_id = '${ANDROID}'`);
+  const naam = (await s.rows(`select name from public.group_members where user_id = '${ANDROID}'`))[0]?.name;
+  check('een toestel wijzigt nog zijn eigen naam', naam === 'Android', String(naam));
+  await s.must(ANDROID, `update public.group_members set name = 'Overgenomen' where user_id = '${IPAD}'`);
+  const ander = (await s.rows(`select name from public.group_members where user_id = '${IPAD}'`))[0]?.name;
+  check('en nog steeds niet die van een ander', ander === 'Bar-iPad', String(ander));
+  await s.must(ANDROID, `insert into public.ideas (id, body, created_by, group_id) values ('i1', 'Meer bier', '${ANDROID}', 'stam')`);
+  const leest = await s.must(IPHONE, `select id from public.ideas`);
+  check('een idee insturen en lezen in de groep werkt nog', leest.length === 1, String(leest.length));
+  const vreemd = await s.as(ANDROID, `insert into public.ideas (id, body, created_by) values ('i2', 'x', '${IPAD}')`);
+  check('een idee op naam van een ander kan nog steeds niet', !!vreemd.error, 'ging door');
+  const idx = await s.rows(`select indexname from pg_indexes where indexname in
+    ('session_items_session_idx','session_people_session_idx','group_roster_section_idx','stock_moves_product_idx','stock_moves_voids_idx')`);
+  check('de vijf indexen staan er', idx.length === 5, idx.map((r) => r.indexname).join());
+  await s.must(ANDROID, entry('na034', 'zomer', 'bier', 1));
+  const prijs = (await s.rows(`select price_cents from public.order_entries where id = 'na034'`))[0]?.price_cents;
+  check('turven gaat nog, tegen de menuprijs', prijs === 250, String(prijs));
 }
 
 console.log(`\n${passed} gelukt, ${failed} mislukt`);

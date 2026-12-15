@@ -29,7 +29,9 @@ Before calling a change done:
 - **Use only APIs that exist on both.** No `ToastAndroid`, `BackHandler`,
   `PermissionsAndroid`, `Alert.prompt` or `ActionSheetIOS`. Where the platforms
   genuinely differ, branch on `Platform.OS` and handle both sides, as the keyboard
-  handling in `src/components/modals.tsx` does.
+  handling in `src/components/modals.tsx` does. One deliberate exception: the tour
+  (`src/components/tour.tsx`) blocks the Android back button with `BackHandler`.
+  iOS has no back button and the call does nothing there, so leave it in.
 - **Open a modal from an `Alert` button through `whenAlertClosed`**, never directly.
 - **Add only libraries that support both**, installed with `npx expo install` so the
   version matches the SDK. Check the platform table in the Expo docs first.

@@ -71,6 +71,10 @@ export function Tally({ count, color }: { count: number; color: string }) {
   return (
     <View
       onLayout={(event) => setAvailable(event.nativeEvent.layout.width)}
+      // Een schermlezer ziet alleen lijntjes; zo hoort hij het aantal.
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={marks === 1 ? '1 streepje' : `${marks} streepjes`}
       style={{ alignSelf: 'stretch', gap: 6 }}>
       {Array.from({ length: rows }, (_, row) => {
         const inRow = Math.min(STREPEN_PER_RIJ, marks - row * STREPEN_PER_RIJ);

@@ -208,10 +208,13 @@ export function StepButton({
   tone = 'neutral',
   disabled = false,
   tourId,
+  label,
 }: {
   /** Given the resolved foreground colour, so it reads on either tone. */
   icon: (color: string, size: number) => ReactNode;
   onPress: () => void;
+  /** Wat VoiceOver en TalkBack voorlezen: de knop is alleen een icoon. */
+  label: string;
   tone?: 'neutral' | 'accent';
   disabled?: boolean;
   /** Zie Button hierboven. */
@@ -226,6 +229,9 @@ export function StepButton({
       collapsable={false}
       onPress={onPress}
       disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
       hitSlop={6}
       style={({ pressed }) => ({
         // The brand icons carry their own ring, so drawing another circle

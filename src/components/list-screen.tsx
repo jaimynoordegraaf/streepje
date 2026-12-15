@@ -527,7 +527,7 @@ export function ListScreen({ id }: { id: string }) {
                       // Alleen het aantal: het getal staat rechts, hier het woord.
                       <Text
                         style={{
-                          color: waiting ? theme.accent : theme.textDim,
+                          color: waiting ? theme.accentText : theme.textDim,
                           fontSize: 13,
                           marginTop: 2,
                         }}>
@@ -537,7 +537,7 @@ export function ListScreen({ id }: { id: string }) {
                     ) : (
                       <Text
                         style={{
-                          color: waiting ? theme.accent : theme.textDim,
+                          color: waiting ? theme.accentText : theme.textDim,
                           fontSize: 13,
                           marginTop: 2,
                         }}>
@@ -557,7 +557,7 @@ export function ListScreen({ id }: { id: string }) {
                     // Een klein totaal, om een lange rij niet na te hoeven tellen.
                     <Text
                       style={{
-                        color: waiting ? theme.accent : theme.textDim,
+                        color: waiting ? theme.accentText : theme.textDim,
                         fontSize: 14,
                         fontWeight: '600',
                       }}>
@@ -566,7 +566,7 @@ export function ListScreen({ id }: { id: string }) {
                   ) : display === 'aantallen' ? (
                     <Text
                       style={{
-                        color: waiting ? theme.accent : theme.text,
+                        color: waiting ? theme.accentText : theme.text,
                         fontSize: 18,
                         fontWeight: '700',
                       }}>
