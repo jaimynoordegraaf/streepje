@@ -3,8 +3,10 @@
  *
  * Staat in de root-layout en niet op het persoonsscherm: wie na een tik terug
  * naar de lijst gaat om de volgende te strepen, moet de vorige nog kunnen
- * terugnemen. Hij is alleen zichtbaar zolang er iets wacht en ligt over de
- * onderkant van het scherm, dus er verschuift niets onder een vinger.
+ * terugnemen. Hij is alleen zichtbaar zolang er iets wacht en zweeft boven de
+ * vaste balk van het scherm (Tegelijk turven, Rondje), zodat die knoppen
+ * bereikbaar blijven. Er verschuift niets onder een vinger: de strook ligt over
+ * de lijst, niet ertussen.
  *
  * Per persoon en drankje één blokje ("Bier × 3 voor Anna"); "Ongedaan maken"
  * haalt daar alles van af. Alles deelt één klok, de
@@ -21,6 +23,7 @@ import { Animated, Easing, Pressable, ScrollView, View } from 'react-native';
 
 import { Text } from '@/components/text';
 import { useBottomInset } from '@/components/ui';
+import { useFooterHeight } from '@/lib/footer-height';
 import { usePending } from '@/lib/pending';
 import { useStore } from '@/lib/store';
 import { brand, radius, space, useTheme } from '@/theme';
@@ -37,6 +40,7 @@ type Group = {
 export function UndoStrip() {
   const theme = useTheme();
   const bottomInset = useBottomInset();
+  const footerHeight = useFooterHeight((state) => state.height);
   const waiting = usePending((state) => state.waiting);
   const deadline = usePending((state) => state.deadline);
   const restarts = usePending((state) => state.restarts);
@@ -94,8 +98,10 @@ export function UndoStrip() {
         position: 'absolute',
         left: 0,
         right: 0,
-        bottom: 0,
-        paddingBottom: bottomInset,
+        bottom: footerHeight,
+        // Zonder balk ligt de strook op de onderrand en houdt hij zelf de
+        // systeembalk of de thuisstreep vrij; met balk doet die dat al.
+        paddingBottom: footerHeight > 0 ? 0 : bottomInset,
         backgroundColor: brand.ink,
         borderTopWidth: 1,
         borderTopColor: theme.border,

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Easing, FlatList, Platform, Vibration, View } from 'react-native';
 
 import { BellIcon } from '@/components/bell';
-import { CheckIcon, CrossIcon } from '@/components/icons';
+import { MinusIcon, PlusIcon } from '@/components/icons';
 import { Pill } from '@/components/order-picker';
 import { Text } from '@/components/text';
 import {
@@ -69,7 +69,7 @@ function SwingingBell({ color }: { color: string }) {
  * Een rondje geven: iemand geeft, de anderen drinken, de gever betaalt.
  *
  * Alles komt op de rekening van de gever. Eerst kies je wie geeft, dan per
- * drankje hoeveel, met het kruisje en het vinkje zoals op het scherm van een
+ * drankje hoeveel, met de min en de plus zoals op het scherm van een
  * persoon. Namen van wie er iets krijgt tik je niet aan: aan de bar houdt dat
  * alleen op, en het geld volgt toch de gever. Elke regel onthoudt bij welk
  * rondje hij hoort (zie `addRound` in store.ts), zodat het logboek er één
@@ -288,7 +288,7 @@ export default function RondjeScreen() {
                   )}
                 </View>
                 <StepButton
-                  icon={(color, size) => <CrossIcon size={size} color={color} />}
+                  icon={(color, size) => <MinusIcon size={size} color={color} />}
                   onPress={() => step(item.id, -1)}
                   disabled={quantity === 0}
                 />
@@ -303,7 +303,7 @@ export default function RondjeScreen() {
                   {quantity}
                 </Text>
                 <StepButton
-                  icon={(color, size) => <CheckIcon size={size} color={color} />}
+                  icon={(color, size) => <PlusIcon size={size} color={color} />}
                   tone="accent"
                   onPress={() => step(item.id, 1)}
                 />

@@ -91,7 +91,7 @@ export const STEPS: TourStep[] = [
     screen: 'person',
     anchor: ANCHOR.item,
     title: 'Turven is één tik',
-    body: 'Tik op het vinkje voor elk drankje; misgetikt, dan neemt het kruisje er een terug. Met Klaar gaat het op de lijst, en daarna haalt alleen een beheerder nog iets weg.',
+    body: 'Tik op de plus voor elk drankje; misgetikt, dan neemt de min er een terug. Met Klaar gaat het op de lijst, en daarna haalt alleen een beheerder nog iets weg.',
   },
   {
     screen: 'event',
