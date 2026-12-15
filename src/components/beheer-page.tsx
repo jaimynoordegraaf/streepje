@@ -433,7 +433,7 @@ export function BeheerPage({ id }: { id?: string }) {
       {
         key: 'backup-restore',
         label: 'Bewaarbestand terugzetten',
-        hint: 'Lijsten terughalen, bijvoorbeeld op een nieuwe iPad',
+        hint: 'Lijsten terughalen, bijvoorbeeld op een nieuw toestel',
         onPress: () => void backup.restoreFromFile(),
       },
     ],
@@ -444,7 +444,7 @@ export function BeheerPage({ id }: { id?: string }) {
     {
       key: 'settings',
       label: 'Naam en weergave',
-      hint: 'Naam van de iPad, bedragen of streepjes',
+      hint: 'Naam van dit toestel, bedragen of streepjes',
       onPress: () => router.push('/settings'),
     },
   ];
@@ -567,7 +567,7 @@ export function BeheerPage({ id }: { id?: string }) {
                 {secondsLeft > 0
                   ? `Code nog ${Math.ceil(secondsLeft / 60)} min open voor weghalen en verwijderen.`
                   : 'Code verlopen: weghalen en verwijderen vraagt hem opnieuw.'}{' '}
-                Blijft de iPad hier staan, dan gaat hij na 5 minuten zelf terug naar de lijst.
+                Blijft dit toestel hier openstaan, dan gaat het na 5 minuten zelf terug naar de lijst.
               </Text>
             ) : null}
           </Card>

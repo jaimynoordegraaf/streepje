@@ -289,6 +289,7 @@ export default function RondjeScreen() {
                 </View>
                 <StepButton
                   icon={(color, size) => <MinusIcon size={size} color={color} />}
+                  label={`${item.name} min één`}
                   onPress={() => step(item.id, -1)}
                   disabled={quantity === 0}
                 />
@@ -304,6 +305,7 @@ export default function RondjeScreen() {
                 </Text>
                 <StepButton
                   icon={(color, size) => <PlusIcon size={size} color={color} />}
+                  label={`${item.name} plus één`}
                   tone="accent"
                   onPress={() => step(item.id, 1)}
                 />

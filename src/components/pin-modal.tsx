@@ -30,7 +30,9 @@ function PinField({
   onChangeText,
   autoFocus = false,
   editable = true,
+  label = 'Code',
 }: {
+  label?: string;
   value: string;
   onChangeText: (text: string) => void;
   autoFocus?: boolean;
@@ -42,6 +44,7 @@ function PinField({
       value={value}
       onChangeText={(text) => onChangeText(text.replace(/\D/g, '').slice(0, PIN_LENGTH))}
       keyboardType="number-pad"
+      accessibilityLabel={label}
       secureTextEntry
       autoFocus={autoFocus}
       editable={editable}
@@ -184,12 +187,17 @@ export function PinModal({
               </Text>
             ) : null}
 
+            {mode === 'set' ? (
+              <Text style={{ color: theme.textDim, fontSize: 13 }}>
+                Code ({PIN_LENGTH} cijfers)
+              </Text>
+            ) : null}
             <PinField value={first} onChangeText={setFirst} autoFocus editable={wait === 0} />
 
             {mode === 'set' ? (
               <>
                 <Text style={{ color: theme.textDim, fontSize: 13 }}>Nogmaals ter controle</Text>
-                <PinField value={second} onChangeText={setSecond} />
+                <PinField value={second} onChangeText={setSecond} label="Code nogmaals" />
               </>
             ) : null}
 

@@ -259,7 +259,7 @@ export default function PersonScreen() {
                 {formatCents(item.priceCents)}
                 {/* De prijs van het drankje staat op de kaart; wat deze persoon
                     er al van heeft kost is wat niet iedereen hoeft te zien. */}
-                {quantity > 0 && !hideAmounts ? ` · ${formatCents(spent[item.id] ?? 0)}` : ''}
+                {quantity > 0 && !hideAmounts ? ` · samen ${formatCents(spent[item.id] ?? 0)}` : ''}
               </Text>
               {now > 0 ? (
                 // Wat je deze keer hebt gestreept, naast het totaal.
@@ -280,6 +280,7 @@ export default function PersonScreen() {
 
           <StepButton
             icon={(color, size) => <MinusIcon size={size} color={color} />}
+            label={`${item.name} min één`}
             onPress={() => minus(item)}
             disabled={event.closed || (fixed === 0 && now === 0)}
           />
@@ -295,6 +296,7 @@ export default function PersonScreen() {
           </Text>
           <StepButton
             icon={(color, size) => <PlusIcon size={size} color={color} />}
+            label={`${item.name} plus één`}
             tone="accent"
             // A closed event is only looked at: what someone had, not adding to it.
             disabled={event.closed}
@@ -365,7 +367,7 @@ export default function PersonScreen() {
               <View style={{ gap: 2, flexShrink: 1 }}>
                 {hideAmounts ? null : (
                   <Text style={{ color: theme.textDim, fontSize: 14 }}>
-                    {personItemCount(counted, person.id)} consumpties
+                    {consumpties(personItemCount(counted, person.id))}
                   </Text>
                 )}
                 {visitCount > 0 ? (
@@ -394,7 +396,7 @@ export default function PersonScreen() {
               </View>
               <Text numberOfLines={1} style={{ color: theme.text, fontSize: 24, fontWeight: '800' }}>
                 {hideAmounts
-                  ? `${personItemCount(counted, person.id)} consumpties`
+                  ? `${consumpties(personItemCount(counted, person.id))}`
                   : formatCents(personTotalCents(counted, person.id))}
               </Text>
             </View>
@@ -493,4 +495,9 @@ export default function PersonScreen() {
       </Screen>
     </View>
   );
+}
+
+/** "1 consumptie", "3 consumpties". */
+function consumpties(count: number): string {
+  return `${count} ${count === 1 ? 'consumptie' : 'consumpties'}`;
 }

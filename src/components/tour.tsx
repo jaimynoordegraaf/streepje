@@ -203,13 +203,17 @@ export function TourOverlay() {
   const onScreen =
     rect && rect.y + rect.height > 0 && rect.y < height && rect.x < width && rect.x + rect.width > 0;
 
+  // Binnen de schermrand gehouden, met een randje speling: anders valt de
+  // oranje rand om een knop in de hoek (de drie puntjes) half buiten beeld.
+  const EDGE = 2;
   const hole = onScreen
-    ? {
-        x: Math.max(0, rect.x - HALO),
-        y: Math.max(0, rect.y - HALO),
-        width: Math.min(width, rect.width + HALO * 2),
-        height: rect.height + HALO * 2,
-      }
+    ? (() => {
+        const left = Math.max(EDGE, rect.x - HALO);
+        const top = Math.max(EDGE, rect.y - HALO);
+        const right = Math.min(width - EDGE, rect.x + rect.width + HALO);
+        const bottom = Math.min(height - EDGE, rect.y + rect.height + HALO);
+        return { x: left, y: top, width: right - left, height: bottom - top };
+      })()
     : null;
 
   const dim = 'rgba(0, 0, 0, 0.72)';

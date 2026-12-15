@@ -39,6 +39,8 @@ export type Theme = {
   /** Filled buttons and the + control: brand orange under a dark label. */
   accent: string;
   onAccent: string;
+  /** Oranje als kleine tekst: dieper dan accent, dat op wit maar 3,4 : 1 haalt. */
+  accentText: string;
   /** Orange and blue are not legible as small text, so links use a deeper tone. */
   link: string;
   good: string;
@@ -59,6 +61,7 @@ const light: Theme = {
   textDim: '#5C5C60',
   accent: brand.orange,
   onAccent: brand.ink,
+  accentText: '#B83C0E',
   link: '#1F6FA8',
   good: '#1F6FA8',
   onGood: '#FFFFFF',
@@ -77,6 +80,7 @@ const dark: Theme = {
   textDim: '#9A9AA0',
   accent: brand.orange,
   onAccent: brand.ink,
+  accentText: brand.orange,
   link: '#6CC0F7',
   good: '#6CC0F7',
   onGood: '#0D1A22',
