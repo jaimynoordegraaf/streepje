@@ -8,6 +8,7 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Crypto from 'expo-crypto';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
@@ -44,11 +45,19 @@ export function newId(): string {
   return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
 }
 
-/** A short, human-typable code for joining a session, e.g. "K4P7QX". */
+/**
+ * Een code om mee te doen met een groep of lijst, bijv. "K4P7QX2M".
+ *
+ * Acht tekens uit 32, uit de cryptografische toevalsbron van het toestel. Met
+ * Math.random en zes tekens was een code te raden (audit 8-12-2026). Oude codes
+ * van zes tekens blijven gewoon geldig.
+ */
 export function newJoinCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I/O/0/1: too easy to misread
+  // 32 tekens en 256 waarden per byte: de onderste 5 bits kiezen eerlijk.
+  const bytes = Crypto.getRandomBytes(8);
   let code = '';
-  for (let i = 0; i < 6; i++) code += alphabet[Math.floor(Math.random() * alphabet.length)];
+  for (const byte of bytes) code += alphabet[byte & 31];
   return code;
 }
 

@@ -439,7 +439,9 @@ export async function joinGroup(joinCode: string): Promise<RemoteGroup> {
 
   const { data, error } = await db.rpc('join_group', { p_join_code: joinCode.trim() });
   if (error) throw error;
-  if (!data) throw new Error('Geen groep met die code.');
+  // Sinds 033 geeft een verkeerde code een leeg antwoord in plaats van een fout.
+  // Dezelfde tekst als de oude fout, zodat groupErrorText de uitleg erbij geeft.
+  if (!data) throw new Error('No group with that code');
 
   const group = await fetchGroup(data as string);
   if (!group) throw new Error('De groep is niet te lezen na het deelnemen.');

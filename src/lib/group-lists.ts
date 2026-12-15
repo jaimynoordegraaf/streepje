@@ -23,7 +23,8 @@ export function groupCodeFrom(raw: string): string | null {
   const text = raw.trim();
   const fromUrl = text.match(/code=([A-Z0-9]{4,12})/i);
   if (fromUrl) return fromUrl[1].toUpperCase();
-  if (/^[A-Z0-9]{6}$/i.test(text)) return text.toUpperCase();
+  // Zes tekens voor oude codes, acht voor nieuwe (033).
+  if (/^[A-Z0-9]{6}([A-Z0-9]{2})?$/i.test(text)) return text.toUpperCase();
   return null;
 }
 
@@ -97,6 +98,9 @@ export function groupErrorText(message: string): string | null {
   }
   if (message.includes('Only an admin may delete')) {
     return 'Alleen een beheerder van deze lijst of een groepsbeheerder kan hem verwijderen.';
+  }
+  if (message.includes('Too many attempts')) {
+    return 'Te vaak geprobeerd vanaf dit toestel. Wacht een uur en probeer het dan opnieuw.';
   }
   if (message.includes('No group with that code')) {
     return 'Geen groep met die code. Let op: de code van een losse lijst werkt hier niet, alleen een groepscode.';
